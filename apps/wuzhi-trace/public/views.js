@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.14 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.15 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -239,7 +239,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.14 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.15 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -435,13 +435,15 @@
     const instructions = [
       ['申领台账导入模板填写说明'],
       ['1. “导入模板”工作表与物料档案现有“OA请购提报 V1.0”模板一致，共34列；请保持表头不变。'],
-      ['2. 从第2行开始填写，每行代表一张OA请购单；存货编码或存货名称至少填写一项。'],
+      ['2. 从表头下一行开始填写，每行代表一张OA请购单；存货编码或存货名称至少填写一项。'],
       ['3. 系统读取存货编码、存货名称、规格型号、单位、物品类型、请购数量、申请时间、申请部门、申请原因和地点等字段。'],
       ['4. 请购数量必须大于0，申请时间必填，推荐格式 YYYY-MM-DD。'],
       ['5. OA模板没有“请购来源”列，因此导入后默认归为“OA请购”；行政请购和其他来源请在申领台账中编辑。'],
       ['6. 未匹配到物料档案时，系统会按OA模板中的编码、名称、规格、单位、物品类型自动创建物料。'],
       ['7. 导入申领会按当前登录人的成员名单路由进入待审核或待核准，不会绕过审核与核准。'],
-      ['8. “申领台账”工作表是本次导出时的业务快照，用于查看和归档，不会被导入。'],
+      ['8. 同一文件重复导入不会重复生成申领；文件内重复行和台账中已有相同业务数据会自动跳过。'],
+      ['9. 导入结果会分别显示新增、重复跳过、失败和空白行；失败行按提示修正后可再次导入。'],
+      ['10. “申领台账”工作表是本次导出时的业务快照，可查看和归档；如需导入，请把数据填在有完整表头的工作表。'],
     ];
     try {
       const bytes = await W.xlsxBuild([
@@ -460,29 +462,35 @@
   }
 
   function purchaseImportResult(result) {
+    const details = [...result.warnings, ...result.errors];
     openModal(modalShell('📥 申领 Excel 导入结果', `
-      <p>成功 <b class="tag green">${result.ok}</b> · 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 提示 <b class="tag ${result.warnings.length ? 'yellow' : 'gray'}">${result.warnings.length}</b></p>
-      <div class="twrap" style="max-height:300px;margin-top:8px">${[...result.warnings, ...result.errors].length
-        ? [...result.warnings, ...result.errors].map(message => `<div class="logline">${W.esc(message)}</div>`).join('')
+      <p>共读取 <b>${result.total}</b> 行：新增 <b class="tag green">${result.ok}</b> · 重复跳过 <b class="tag ${result.duplicate ? 'yellow' : 'gray'}">${result.duplicate}</b> · 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
+      <p class="muted">只有“新增”会写入台账；重复项和空白行不会重复记录。失败行请按行号修正后再次导入。</p>
+      <div class="twrap" style="max-height:300px;margin-top:8px">${details.length
+        ? details.map(message => `<div class="logline">${W.esc(message)}</div>`).join('')
         : '<p class="empty">全部导入成功</p>'}</div>
     `, `<button class="btn pri" onclick="closeModal()">完成</button>`));
     W.renderAll();
   }
 
-  function importPurchaseRows(rows, mapping) {
+  function importPurchaseRows(rows, mapping, firstDataRow) {
     const route = W.resolveApprovalRoute();
-    if (!route.ok) return { ok: 0, fail: 0, warnings: [], errors: [route.message] };
-    const result = { ok: 0, fail: 0, warnings: [], errors: [] };
+    if (!route.ok) return { total: 0, ok: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [route.message] };
+    const result = { total: rows.length, ok: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
+    const seenKeys = new Set();
     rows.forEach((row, index) => {
-      const lineNo = index + 2;
+      const lineNo = Number(firstDataRow || 2) + index;
       const gv = field => mapping[field] != null
         ? String(row[mapping[field]] == null ? '' : row[mapping[field]]).trim()
         : '';
       try {
+        if (!Array.isArray(row) || row.every(value => String(value == null ? '' : value).trim() === '')) {
+          result.blank += 1;
+          return;
+        }
         const code = gv('code');
         const materialName = gv('materialName') || gv('name');
-        if (!code && !materialName) return;
-        if (materialName === '存货名称' || materialName === '物料名称') return;
+        if (!code && !materialName) throw new Error('存货编码和存货名称均为空');
         const qty = W.num(gv('qty'));
         if (qty <= 0) throw new Error('申领数量必须大于0');
         const dateRaw = gv('date');
@@ -514,7 +522,7 @@
           }, `申领导入自动创建物料：${materialName || code}`);
           result.warnings.push(`行${lineNo}：物料「${materialName || code}」不存在，已自动创建档案`);
         }
-        W.upsert('purchases', {
+        const candidate = {
           mid: material.id,
           qty,
           date,
@@ -546,9 +554,27 @@
           customerPaid: gv('customerPaid'),
           bpmConfirmed: gv('bpmConfirmed'),
           withinBudget: gv('withinBudget'),
-          budgetNote: gv('budgetNote'),
+          budgetNote: gv('budgetNote')
+        };
+        const importKey = W.purchaseImportKey(candidate, material);
+        if (seenKeys.has(importKey)) {
+          result.duplicate += 1;
+          result.warnings.push(`行${lineNo}：与本文件前面的数据重复，已跳过`);
+          return;
+        }
+        seenKeys.add(importKey);
+        const existing = W.list('purchases').find(purchase => purchase.importKey === importKey
+          || W.purchaseImportKey(purchase, W.get('materials', purchase.mid)) === importKey);
+        if (existing) {
+          result.duplicate += 1;
+          result.warnings.push(`行${lineNo}：台账中已有相同申领，已跳过`);
+          return;
+        }
+        W.upsert('purchases', {
+          ...candidate,
           ...W.approvalRouteSnapshot(route, W.currentMember()),
-          approvalStatus: route.initialStatus
+          approvalStatus: route.initialStatus,
+          importKey
         }, `申领 Excel 导入：${materialName || code} ×${W.fmtQty(qty)}；自动路由 ${route.initialStatus}`);
         result.ok += 1;
       } catch (error) {
@@ -556,33 +582,130 @@
         result.errors.push(`行${lineNo}：${error.message}`);
       }
     });
+    W.logOp('导入', 'purchases', '', `Excel 申领导入：读取 ${result.total} 行，新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}，空白 ${result.blank}`);
+    W.saveState();
     return result;
+  }
+
+  function purchaseDuplicatePlan() {
+    const groups = new Map();
+    W.list('purchases').forEach(purchase => {
+      const key = purchase.importKey || W.purchaseImportKey(purchase, W.get('materials', purchase.mid));
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(purchase);
+    });
+    const rank = { 已核准: 4, 待核准: 3, 待审核: 2, 已驳回: 1 };
+    const downstream = purchase => W.arrivalsOf(purchase.id).reduce((total, arrival) => {
+      const receipt = W.receiptOf(arrival.id);
+      return total + 1 + (receipt ? 1 : 0) + W.dispatchesOf(arrival.id).length;
+    }, 0);
+    const filled = purchase => Object.keys(purchase).filter(key => !['id', 'ts', 'by', 'f'].includes(key)
+      && purchase[key] != null && String(purchase[key]).trim() !== '').length;
+    const duplicateGroups = [...groups.values()].filter(group => group.length > 1).map(group => {
+      const rows = group.map(purchase => ({ purchase, downstream: downstream(purchase), filled: filled(purchase) }));
+      const keeper = rows.slice().sort((left, right) => {
+        const statusDiff = (rank[W.purchaseApprovalStatus(right.purchase)] || 0) - (rank[W.purchaseApprovalStatus(left.purchase)] || 0);
+        if (statusDiff) return statusDiff;
+        if (right.downstream !== left.downstream) return right.downstream - left.downstream;
+        if (right.filled !== left.filled) return right.filled - left.filled;
+        return left.purchase.ts - right.purchase.ts;
+      })[0];
+      const blocked = rows.some(row => row.downstream > 0);
+      return {
+        size: group.length,
+        blocked,
+        deletable: blocked ? [] : rows.filter(row => row.purchase.id !== keeper.purchase.id).map(row => row.purchase)
+      };
+    });
+    return {
+      groups: duplicateGroups,
+      safeGroups: duplicateGroups.filter(group => !group.blocked),
+      blockedGroups: duplicateGroups.filter(group => group.blocked),
+      deletable: duplicateGroups.flatMap(group => group.deletable)
+    };
+  }
+
+  function openDuplicateCleanup() {
+    if (!(W.SYNC.admin || W.SYNC.systemAdmin)) { W.toast('重复项清理仅管理员可执行'); return; }
+    const plan = purchaseDuplicatePlan();
+    if (!plan.groups.length) { W.toast('没有发现重复申领'); return; }
+    const blockedNote = plan.blockedGroups.length
+      ? `<p class="note warn">有 ${plan.blockedGroups.length} 组重复记录已经关联到货/签收/分发，系统不会自动删除，请逐条核对。</p>`
+      : '';
+    openModal(modalShell('🧹 清理重复申领', `
+      <p>发现 <b>${plan.groups.length}</b> 组重复申领，共 <b>${plan.groups.reduce((sum, group) => sum + group.size, 0)}</b> 条记录。</p>
+      <p>可安全清理 <b class="tag yellow">${plan.deletable.length}</b> 条；保留每组最早或流程进度最高的一条。</p>
+      ${blockedNote}
+      <p class="muted">清理前请先在“设置 · 数据备份”下载整库备份。清理操作会写入操作日志，无法撤销。</p>
+    `, `${plan.deletable.length ? '<button class="btn danger" id="dupCleanupGo">确认清理</button>' : ''}<button class="btn" onclick="closeModal()">取消</button>`));
+    const button = $('#dupCleanupGo');
+    if (!button) return;
+    button.onclick = () => {
+      if (!confirm(`确认删除 ${plan.deletable.length} 条重复申领？`)) return;
+      plan.deletable.forEach(purchase => W.remove('purchases', purchase.id, '清理重复导入申领'));
+      W.logOp('清理', 'purchases', '', `清理重复申领 ${plan.deletable.length} 条，保留 ${plan.safeGroups.length} 组唯一记录`);
+      W.saveState();
+      W.renderAll();
+      openModal(modalShell('✅ 重复申领已清理', `
+        <p>已删除 <b class="tag green">${plan.deletable.length}</b> 条重复申领。</p>
+        ${plan.blockedGroups.length ? `<p class="note warn">仍有 ${plan.blockedGroups.length} 组已关联后续流程，未自动删除。</p>` : ''}
+      `, '<button class="btn pri" onclick="closeModal()">完成</button>'));
+      W.toast(`已清理重复申领 ${plan.deletable.length} 条`);
+    };
+  }
+
+  function inspectPurchaseSheet(sheetName, rows) {
+    if (!Array.isArray(rows) || rows.length < 2) return null;
+    let best = null;
+    const maxHeaderIndex = Math.min(rows.length - 2, 20);
+    for (let headerIndex = 0; headerIndex <= maxHeaderIndex; headerIndex += 1) {
+      const headers = (rows[headerIndex] || []).map(value => String(value || '').trim());
+      const mapping = W.guessMapping(headers, 'purchases');
+      if (mapping.code == null && mapping.materialName == null) continue;
+      const dataRows = rows.slice(headerIndex + 1);
+      const populated = dataRows.filter(row => {
+        const code = mapping.code != null ? String(row[mapping.code] || '').trim() : '';
+        const name = mapping.materialName != null ? String(row[mapping.materialName] || '').trim() : '';
+        return Boolean(code || name);
+      }).length;
+      const requiredMapped = Number(mapping.qty != null) + Number(mapping.date != null);
+      const score = populated * 1000 + Object.keys(mapping).length * 10 + requiredMapped * 5
+        + (sheetName === '导入模板' ? 1 : 0) - headerIndex;
+      const candidate = { sheetName, headers, mapping, rows: dataRows, firstDataRow: headerIndex + 2, populated, score };
+      if (!best || candidate.score > best.score) best = candidate;
+    }
+    return best;
+  }
+
+  function findPurchaseImportTable(sheets) {
+    let best = null;
+    for (const [sheetName, rows] of Object.entries(sheets || {})) {
+      const candidate = inspectPurchaseSheet(sheetName, rows);
+      if (candidate && (!best || candidate.score > best.score)) best = candidate;
+    }
+    return best;
   }
 
   async function purchaseImport(file) {
     if (!W.canCreatePurchase()) { W.toast('当前身份不能导入申领单，请确认成员名单及审批路由'); return; }
-    let rows;
+    let sheets;
     try {
-      if (/\.csv$/i.test(file.name)) rows = W.csvParse(await file.text());
-      else {
-        const sheets = await W.xlsxRead(new Uint8Array(await file.arrayBuffer()));
-        const preferred = sheets['导入模板'];
-        const first = Object.keys(sheets)[0];
-        rows = preferred || (first ? sheets[first] : null);
-      }
+      if (/\.csv$/i.test(file.name)) sheets = { CSV: W.csvParse(await file.text()) };
+      else sheets = await W.xlsxRead(new Uint8Array(await file.arrayBuffer()));
     } catch (error) {
       W.toast('文件解析失败：' + error.message);
       return;
     }
-    if (!rows || rows.length < 2) { W.toast('导入模板没有数据行，请在“导入模板”工作表第2行开始填写'); return; }
-    const headers = rows[0].map(value => String(value || '').trim());
-    const mapping = W.guessMapping(headers, 'purchases');
+    const selected = findPurchaseImportTable(sheets);
+    if (!selected) { W.toast('未找到申领表头，请使用导出的模板并保留“存货编码/存货名称、请购数量、申请时间”列'); return; }
+    if (!selected.rows.length) { W.toast('没有找到可导入的数据行，请从表头下一行开始填写'); return; }
+    const { mapping } = selected;
     if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
     if (mapping.qty == null) { W.toast('模板缺少“申领数量”列'); return; }
     if (mapping.date == null) { W.toast('模板缺少“申领日期”列'); return; }
-    const result = importPurchaseRows(rows.slice(1), mapping);
+    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow);
     purchaseImportResult(result);
-    W.toast(`申领导入完成：成功 ${result.ok}，失败 ${result.fail}`);
+    W.toast(`申领导入完成：新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}`);
   }
 
   function approvalTag(status) {
@@ -623,6 +746,7 @@
   function renderPurchases() {
     const pane = $('#pane-purchases');
     const canCreate = W.canCreatePurchase();
+    const canDedupe = W.SYNC.admin || W.SYNC.systemAdmin;
     const month = FILTER.buy;
     const q = FILTER.buyMat || '';
     const items = W.list('purchases')
@@ -663,6 +787,7 @@
         <select id="buyMat"><option value="">全部物料</option>${matOpts}</select>
         <button class="btn sm" id="buyAll">全部月份</button>
         <button class="btn sm" id="btnPurchaseExport">⬇ 导出 Excel</button>
+        ${canDedupe ? '<button class="btn sm" id="btnPurchaseDedupe">🧹 清理重复</button>' : ''}
         ${canCreate ? '<button class="btn sm" id="btnPurchaseImport">⬆ 导入 Excel</button>' : ''}
         ${canCreate ? '<button class="btn pri sm" id="btnAddPurchase">＋ 申领登记</button>' : ''}
       </span></h3>
@@ -673,6 +798,8 @@
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
     $('#buyAll').onclick = () => { FILTER.buy = 'all'; W.renderAll(); };
     $('#btnPurchaseExport').onclick = () => purchaseExport(items, month);
+    const purchaseDedupeButton = $('#btnPurchaseDedupe');
+    if (purchaseDedupeButton) purchaseDedupeButton.onclick = openDuplicateCleanup;
     const purchaseImportButton = $('#btnPurchaseImport');
     const purchaseImportFile = $('#purchaseImpFile');
     if (purchaseImportButton && purchaseImportFile) {
@@ -1413,7 +1540,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.14服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.15服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -1807,22 +1934,36 @@
     const inEl = $('#impFile');
     const fileIn = (inEl.files && inEl.files[0]) || impFileCache;
     if (!fileIn) { W.toast('请先选择文件'); return; }
-    let rows;
+    let sheets;
     try {
       if (/\.csv$/i.test(fileIn.name)) {
-        rows = W.csvParse(await fileIn.text());
+        sheets = { CSV: W.csvParse(await fileIn.text()) };
       } else {
         const buf = new Uint8Array(await fileIn.arrayBuffer());
-        const sheets = await W.xlsxRead(buf);
-        const first = Object.keys(sheets)[0];
-        if (!first) { W.toast('文件里没有工作表'); return; }
-        rows = sheets[first];
+        sheets = await W.xlsxRead(buf);
       }
     } catch (e) { W.toast('解析失败：' + e.message); return; }
-    if (!rows || rows.length < 2) { W.toast('文件没有数据行'); return; }
-    const headers = rows[0].map(h => String(h || '').trim());
-    const mapping = W.guessMapping(headers, target);
-    impSession = { target, headers, rows: rows.slice(1), mapping };
+    let headers, rows, mapping, firstDataRow = 2, sheetName = '';
+    if (target === 'purchases') {
+      const selected = findPurchaseImportTable(sheets);
+      if (!selected) { W.toast('未找到申领表头，请保留“存货编码/存货名称、请购数量、申请时间”列'); return; }
+      headers = selected.headers;
+      rows = selected.rows;
+      mapping = selected.mapping;
+      firstDataRow = selected.firstDataRow;
+      sheetName = selected.sheetName;
+      if (!rows.length) { W.toast('文件没有数据行'); return; }
+    } else {
+      const first = Object.keys(sheets)[0];
+      if (!first) { W.toast('文件里没有工作表'); return; }
+      const rawRows = sheets[first] || [];
+      if (rawRows.length < 2) { W.toast('文件没有数据行'); return; }
+      headers = rawRows[0].map(h => String(h || '').trim());
+      rows = rawRows.slice(1);
+      mapping = W.guessMapping(headers, target);
+      sheetName = first;
+    }
+    impSession = { target, headers, rows, mapping, firstDataRow, sheetName };
     const fieldNames = {
       materials: { code: '存货编码', name: '存货名称*', spec: '规格型号', unit: '单位', category: '物品分类', safe: '安全库存', note: '描述/备注' },
       purchases: { code: '存货编码', materialName: '存货名称*', spec: '规格型号', unit: '单位', category: '物品分类', requestSource: '请购来源', qty: '请购数量*', date: '申请时间*', purpose: '申请原因/用途', dest: '地点/使用去向', dept: '申请部门' },
@@ -1849,12 +1990,13 @@
   }
   function doPreview() {
     const { target, rows, mapping } = impSession;
+    const firstDataRow = Number(impSession.firstDataRow) || 2;
     const pv = [];
     const need = Object.keys(mapping).filter(k => mapping[k] == null);
     for (let i = 0; i < Math.min(rows.length, 8); i++) {
-      pv.push(`<tr><td>${i + 2}</td>${Object.keys(mapping).map(f => { const c = mapping[f] != null ? rows[i][mapping[f]] : ''; return `<td>${W.esc(c == null ? '' : c)}</td>`; }).join('')}</tr>`);
+      pv.push(`<tr><td>${firstDataRow + i}</td>${Object.keys(mapping).map(f => { const c = mapping[f] != null ? rows[i][mapping[f]] : ''; return `<td>${W.esc(c == null ? '' : c)}</td>`; }).join('')}</tr>`);
     }
-    $('#impPreview').innerHTML = `<p class="muted">预览前 ${Math.min(rows.length, 8)} / ${rows.length} 行${need.length ? ` · ⚠ 未映射字段：${need.join('、')}` : ''}</p>
+    $('#impPreview').innerHTML = `<p class="muted">工作表「${W.esc(impSession.sheetName || '')}」 · 预览前 ${Math.min(rows.length, 8)} / ${rows.length} 行${need.length ? ` · ⚠ 未映射字段：${need.join('、')}` : ''}</p>
       <div class="twrap" style="max-height:200px"><table><thead><tr>${Object.keys(mapping).map(f => `<th>${f}</th>`).join('')}</tr></thead><tbody>${pv.join('')}</tbody></table></div>`;
   }
   function normalizeImportedRole(raw) {
@@ -2101,9 +2243,9 @@
       if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
       if (mapping.qty == null) { W.toast('模板缺少“申领数量”列'); return; }
       if (mapping.date == null) { W.toast('模板缺少“申领日期”列'); return; }
-      const result = importPurchaseRows(rows, mapping);
+      const result = importPurchaseRows(rows, mapping, impSession.firstDataRow);
       purchaseImportResult(result);
-      W.toast(`申领导入完成：成功 ${result.ok}，失败 ${result.fail}`);
+      W.toast(`申领导入完成：新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}`);
       return;
     }
     if (['arrivals', 'dispatches'].includes(target) && !W.SYNC.admin) { W.toast('历史到货/分发链路导入仅管理员可执行'); return; }
@@ -2228,7 +2370,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -2258,6 +2400,11 @@
       }
     } catch (e) { console.error(e); if (window.PAGE_ERRORS != null) window.PAGE_ERRORS++; }
   });
-  window.__TEST__ = Object.assign({}, window.__TEST__, { oaExportBytes: oaExportBytes, oaImportPlan: oaImportPlan });
+  window.__TEST__ = Object.assign({}, window.__TEST__, {
+    oaExportBytes: oaExportBytes,
+    oaImportPlan: oaImportPlan,
+    importPurchaseRows: importPurchaseRows,
+    purchaseDuplicatePlan: purchaseDuplicatePlan
+  });
   switchTab(['dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
 })();

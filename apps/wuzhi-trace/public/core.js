@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.14 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.15 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -15,7 +15,7 @@ window.WZ = (function () {
     'description', 'lineDemand', 'currentQty', 'unitPrice', 'requiredDate', 'location',
     'detailedLocation', 'engineeringApproved', 'engineeringDri', 'engineeringApprovedAt',
     'itemCategory', 'budgetList', 'expenseCategory', 'customerPaid', 'bpmConfirmed',
-    'withinBudget', 'budgetNote'];
+    'withinBudget', 'budgetNote', 'importKey'];
   /* ---- 部门 / 区域：可配置清单（设置页维护，localStorage 持久化） ---- */
   const ORG_KEY = 'WZ_ORG_CFG';
   const ORG_SCHEMA_VERSION = 3;
@@ -892,6 +892,57 @@ window.WZ = (function () {
     if (/^OA/i.test(raw) || raw === 'OA请购') return 'OA请购';
     if (raw.includes('行政')) return '行政请购';
     return '其他';
+  }
+  /* 申领导入业务指纹：忽略序号、审批状态和随机 ID，只比较 Excel 承载的业务内容。
+     同一文件重复导入、同一文件内重复行、不同人重复导入同一批数据都会得到相同指纹。 */
+  function purchaseImportKey(record, material) {
+    const r = record || {};
+    const m = material || get('materials', r.mid) || {};
+    const text = value => String(value == null ? '' : value)
+      .normalize('NFKC')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const number = value => {
+      const n = Number(value);
+      return Number.isFinite(n) ? String(n) : text(value);
+    };
+    const date = value => value ? normDate(value) : '';
+    return JSON.stringify([
+      text(r.oaApplicant || r.by),
+      text(r.dept),
+      text(r.oaRequestUnit),
+      text(r.oaSupervisor),
+      text(r.project),
+      text(r.projectStage),
+      text(r.areaStation),
+      text(r.processName),
+      text(r.itemType),
+      text(m.code),
+      text(m.name),
+      text(m.spec),
+      text(r.description || m.note),
+      text(m.unit),
+      number(r.lineDemand),
+      number(r.currentQty),
+      number(r.qty),
+      number(r.unitPrice),
+      date(r.date),
+      date(r.requiredDate),
+      text(r.location || r.dest),
+      text(r.detailedLocation),
+      text(r.engineeringApproved),
+      text(r.engineeringDri),
+      date(r.engineeringApprovedAt),
+      text(r.itemCategory || r.category),
+      text(r.purpose),
+      text(r.budgetList),
+      text(r.expenseCategory),
+      text(r.customerPaid),
+      text(r.bpmConfirmed),
+      text(r.withinBudget),
+      text(r.budgetNote),
+      purchaseRequestSource(r)
+    ]);
   }
   function memberById(id) { return id ? get('members', id) : null; }
   function membersForRegion(region) {
@@ -1790,7 +1841,7 @@ window.WZ = (function () {
     APPROVAL_MODE_TWO_STEP, APPROVAL_MODE_REVIEW_ONLY, APPROVAL_MODE_DIRECT_APPROVE, APPROVAL_MODE_LABELS,
     get REGIONS() { return REGIONS; }, get REGION_LABEL() { return REGION_LABEL; }, get DEPTS() { return DEPTS; }, saveOrgCfg,
     state, get state$() { return state; }, SYNC, me, setMe, applyServerIdentity, isRole, isMemberMatched, systemAdminLabel, isSystemAdmin, canManageMaterials, canManageMembers, canImportMaterials, canEditFlow, canCreatePurchase, canReviewPurchase, canApprovePurchase, canConfirm, canConfirmDispatch, roleCapabilities,
-    currentMember, resolveApprovalRoute, submitterMemberFor, approvalRouteSnapshot,
+    currentMember, resolveApprovalRoute, submitterMemberFor, approvalRouteSnapshot, purchaseImportKey,
     upsert, remove, get, list, logOp, saveState, saveLocal, wipeCloud, saveCloudCfg, markEdit, importMaterials,
     normalize, mergeStates, switchMode, updatePill, toast, onRender, renderAll, cloudCfg, cloudHeaders, upgradeLegacyPort, probeEx, autoDetect,
     pullStore, pushStore, pushPending, startAutoSync, stopAutoSync, shareUrl,
