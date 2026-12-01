@@ -1,6 +1,6 @@
 {
   "name": "q-nexus-wuzhi-trace",
-  "version": "1.2.15",
+  "version": "1.2.16",
   "private": true,
   "description": "物资申领与消耗追溯系统，作为品集应用中心受控应用运行",
   "main": "server.js",
@@ -8,6 +8,8 @@
     "start": "node server.js",
     "test": "node --test tests/*.test.js",
     "test:import-e2e": "node tests/purchase-import.e2e.mjs",
+    "test:batch-e2e": "node tests/batch-approval.e2e.mjs",
+    "test:browser-e2e": "npm run test:import-e2e && npm run test:batch-e2e",
     "check": "node --check server.js && node --check src/domain/model.js && node --check src/domain/business-rules.js && node --check src/application/identity.js && node --check src/application/store-repository.js && node --check src/http/create-server.js && node --check public/core.js && node --check public/views.js"
   },
   "engines": {

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.15 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.16 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -87,7 +87,7 @@
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.tab === t));
     document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('act', p.id === 'pane-' + t));
     const main = $('#main');
-    if (main) main.classList.toggle('wide-pane', t === 'purchases');
+    if (main) main.classList.add('wide-pane');
     try { history.replaceState(null, '', '#tab=' + t); } catch (e) { }
     W.renderAll();
   }
@@ -239,7 +239,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.15 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.16 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -762,9 +762,14 @@
       ? `<p class="muted" style="margin:-2px 0 8px">当前为<b>${W.esc(sc.role)}</b>身份：仅显示本人提交的申领单（${items.length} 条）。</p>`
       : '';
     const matOpts = W.list('materials').map(mt => `<option value="${W.esc(mt.name)}">${W.esc(mt.name)}</option>`).join('');
+    const reviewable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_PENDING && W.canReviewPurchase(purchase));
+    const approvable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_WAITING && W.canApprovePurchase(purchase));
+    const hasBatchActions = reviewable.length + approvable.length > 0;
     const rows = items.map((p, index) => {
       const mt = W.get('materials', p.mid);
       const status = W.purchaseApprovalStatus(p);
+      const batchKind = status === W.APPROVAL_PENDING && W.canReviewPurchase(p) ? 'review'
+        : status === W.APPROVAL_WAITING && W.canApprovePurchase(p) ? 'approve' : '';
       const delivery = W.purchaseStatus(p);
       const arrived = W.arrivalsOf(p.id).reduce((sum, a) => sum + W.num(a.arrQty), 0);
       const deliveryTag = status !== W.APPROVAL_APPROVED ? '<span class="muted">未进入到货流程</span>'
@@ -775,12 +780,24 @@
       const approverText = `${p.approverName || (p.approvalMode === W.APPROVAL_MODE_REVIEW_ONLY ? '无需核准' : '未指定')} / ${p.approvedBy || '—'}`;
       const oaCells = purchaseOaRowValues(p, mt, index + 1).map((value, columnIndex) => {
         const column = purchaseColumns[columnIndex];
+        if (columnIndex === 0) {
+          return `<td class="${purchaseColumnClass(column)}"><label class="batch-check" title="${batchKind ? '选择后可批量处理' : '当前单据无需本人审批'}"><input type="checkbox" data-batch-id="${p.id}" data-batch-kind="${batchKind}" ${batchKind ? '' : 'disabled'}> <span>${W.esc(value)}</span></label></td>`;
+        }
         return `<td class="${purchaseColumnClass(column)}" title="${W.esc(value)}"><div class="purchase-cell">${W.esc(value)}</div></td>`;
       }).join('');
       return `<tr>${oaCells}<td class="purchase-col"><div class="purchase-cell">${W.esc(W.purchaseRequestSource(p))}</div></td><td class="purchase-col purchase-status-cell">${approvalTag(status)}<br>${deliveryTag}</td><td class="purchase-col purchase-num-cell">${W.fmtQty(arrived)}</td><td class="purchase-col"><div class="purchase-cell">${W.esc(reviewerText)}</div></td><td class="purchase-col"><div class="purchase-cell">${W.esc(approverText)}</div></td><td class="purchase-col purchase-action-cell">${purchaseActionHtml(p)}</td></tr>`;
     }).join('') || `<tr><td colspan="${purchaseColumns.length}" class="empty">本月暂无申领记录</td></tr>`;
     const headerCells = purchaseColumns
-      .map(column => `<th class="${purchaseColumnClass(column)}">${W.esc(column.label).replace(/\n/g, '<br>')}</th>`).join('');
+      .map((column, index) => index === 0
+        ? `<th class="${purchaseColumnClass(column)}"><label class="batch-check" title="全选当前可批量处理的单据"><input type="checkbox" id="batchSelectAll" ${hasBatchActions ? '' : 'disabled'}> ${W.esc(column.label)}</label></th>`
+        : `<th class="${purchaseColumnClass(column)}">${W.esc(column.label).replace(/\n/g, '<br>')}</th>`).join('');
+    const batchBar = hasBatchActions ? `<div class="batch-bar">
+      <span class="batch-title">批量审批</span>
+      <span class="batch-count" id="batchSelectedCount">已选 0 条</span>
+      ${reviewable.length ? `<button class="btn sm pri" id="btnBatchReview">批量审核通过（${reviewable.length}）</button>` : ''}
+      ${approvable.length ? `<button class="btn sm pri" id="btnBatchApprove">批量核准通过（${approvable.length}）</button>` : ''}
+      <button class="btn sm danger" id="btnBatchReject">批量驳回</button>
+    </div>` : '';
     pane.innerHTML = `<div class="card purchase-ledger-card"><h3>🛒 申领台账
       <span class="sp">
         <input type="month" id="buyMonth" value="${month === 'all' ? W.thisMonth() : month}">
@@ -791,6 +808,7 @@
         ${canCreate ? '<button class="btn sm" id="btnPurchaseImport">⬆ 导入 Excel</button>' : ''}
         ${canCreate ? '<button class="btn pri sm" id="btnAddPurchase">＋ 申领登记</button>' : ''}
       </span></h3>
+      ${batchBar}
       ${scopeNote}
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
       <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div><input type="file" id="purchaseImpFile" accept=".xlsx,.csv" style="display:none"></div>`;
@@ -800,6 +818,27 @@
     $('#btnPurchaseExport').onclick = () => purchaseExport(items, month);
     const purchaseDedupeButton = $('#btnPurchaseDedupe');
     if (purchaseDedupeButton) purchaseDedupeButton.onclick = openDuplicateCleanup;
+    const batchBoxes = [...pane.querySelectorAll('[data-batch-id]')];
+    const batchCount = $('#batchSelectedCount');
+    const batchButtons = ['#btnBatchReview', '#btnBatchApprove', '#btnBatchReject'].map(selector => $(selector)).filter(Boolean);
+    const updateBatchSelection = () => {
+      const selected = batchBoxes.filter(box => box.checked).length;
+      if (batchCount) batchCount.textContent = `已选 ${selected} 条`;
+      batchButtons.forEach(button => { button.disabled = selected === 0; });
+    };
+    const selectAll = $('#batchSelectAll');
+    if (selectAll) selectAll.onchange = () => {
+      batchBoxes.filter(box => !box.disabled).forEach(box => { box.checked = selectAll.checked; });
+      updateBatchSelection();
+    };
+    batchBoxes.forEach(box => { box.onchange = updateBatchSelection; });
+    const batchReviewButton = $('#btnBatchReview');
+    if (batchReviewButton) batchReviewButton.onclick = () => batchApprovalForm('review-pass');
+    const batchApproveButton = $('#btnBatchApprove');
+    if (batchApproveButton) batchApproveButton.onclick = () => batchApprovalForm('approve-pass');
+    const batchRejectButton = $('#btnBatchReject');
+    if (batchRejectButton) batchRejectButton.onclick = () => batchApprovalForm('reject');
+    updateBatchSelection();
     const purchaseImportButton = $('#btnPurchaseImport');
     const purchaseImportFile = $('#purchaseImpFile');
     if (purchaseImportButton && purchaseImportFile) {
@@ -880,6 +919,97 @@
       }
       closeModal();
       W.toast(pass ? '审批完成' : '已驳回');
+    };
+  }
+
+  function batchApprovalForm(action) {
+    const selectedIds = [...document.querySelectorAll('[data-batch-id]:checked')].map(input => input.dataset.batchId);
+    const selected = selectedIds.map(id => W.get('purchases', id)).filter(Boolean);
+    const eligible = selected.filter(purchase => {
+      const status = W.purchaseApprovalStatus(purchase);
+      if (action === 'review-pass') return status === W.APPROVAL_PENDING && W.canReviewPurchase(purchase);
+      if (action === 'approve-pass') return status === W.APPROVAL_WAITING && W.canApprovePurchase(purchase);
+      return (status === W.APPROVAL_PENDING && W.canReviewPurchase(purchase))
+        || (status === W.APPROVAL_WAITING && W.canApprovePurchase(purchase));
+    });
+    if (!eligible.length) { W.toast('请先勾选当前身份可处理的待审批单据'); return; }
+    const pass = action !== 'reject';
+    const title = action === 'review-pass' ? '批量审核通过'
+      : action === 'approve-pass' ? '批量核准通过' : '批量驳回申领';
+    const preview = eligible.slice(0, 8).map(purchase => {
+      const material = W.get('materials', purchase.mid);
+      return `<div class="logline">${W.esc(purchase.date || '')} · ${W.esc(material ? material.name : '（已删物料）')} · ${W.fmtQty(purchase.qty)} · ${W.esc(purchase.by || '')}</div>`;
+    }).join('');
+    openModal(modalShell(title, `
+      <p>已选择 <b>${eligible.length}</b> 条可处理单据${selected.length > eligible.length ? `；另有 ${selected.length - eligible.length} 条无权限或状态已变化，将自动跳过` : ''}。</p>
+      <div class="twrap" style="max-height:220px;margin:8px 0">${preview}${eligible.length > 8 ? `<p class="muted">其余 ${eligible.length - 8} 条未逐条展示</p>` : ''}</div>
+      <div class="frow"><label style="flex:1">${pass ? '审批意见（可选，应用到本次全部单据）' : '驳回原因 *（应用到本次全部单据）'}<textarea id="batchApprovalNote" rows="3" style="width:100%"></textarea></label></div>
+      <p class="muted">系统会逐条重新校验审批权限和当前状态；已变化的单据会跳过并写入结果。</p>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn ${pass ? 'pri' : 'danger'}" id="batchApprovalSave">${pass ? '确认通过' : '确认批量驳回'}</button>`));
+    $('#batchApprovalSave').onclick = () => {
+      const note = $('#batchApprovalNote').value.trim();
+      if (!pass && !note) { W.toast('驳回必须填写原因'); return; }
+      const at = W.nowStr();
+      let ok = 0, skipped = 0, failed = 0;
+      const errors = [];
+      eligible.forEach(original => {
+        const purchase = W.get('purchases', original.id);
+        const status = purchase ? W.purchaseApprovalStatus(purchase) : '';
+        const canProcess = purchase && (
+          (action === 'review-pass' && status === W.APPROVAL_PENDING && W.canReviewPurchase(purchase))
+          || (action === 'approve-pass' && status === W.APPROVAL_WAITING && W.canApprovePurchase(purchase))
+          || (action === 'reject' && ((status === W.APPROVAL_PENDING && W.canReviewPurchase(purchase)) || (status === W.APPROVAL_WAITING && W.canApprovePurchase(purchase))))
+        );
+        if (!canProcess) {
+          skipped += 1;
+          errors.push(`${original.id}：状态已变化或当前身份无权处理，已跳过`);
+          return;
+        }
+        try {
+          if (action === 'review-pass') {
+            if (purchase.approvalMode === W.APPROVAL_MODE_REVIEW_ONLY) {
+              W.upsert('purchases', {
+                id: purchase.id, approvalStatus: W.APPROVAL_APPROVED, reviewedBy: W.me().name, reviewedAt: at,
+                reviewComment: note, approvedBy: W.me().name, approvedAt: at,
+                approvalComment: note || '仅审核流程完成，无需核准', rejectedBy: '', rejectedAt: '', rejectionReason: ''
+              }, `批量审核通过并完成：${purchase.id}；审核人 ${W.me().name}`);
+            } else {
+              W.upsert('purchases', {
+                id: purchase.id, approvalStatus: W.APPROVAL_WAITING, reviewedBy: W.me().name, reviewedAt: at,
+                reviewComment: note, rejectedBy: '', rejectedAt: '', rejectionReason: ''
+              }, `批量审核通过：${purchase.id}；审核人 ${W.me().name}`);
+            }
+          } else if (action === 'approve-pass') {
+            W.upsert('purchases', {
+              id: purchase.id, approvalStatus: W.APPROVAL_APPROVED, approvedBy: W.me().name, approvedAt: at,
+              approvalComment: note, rejectedBy: '', rejectedAt: '', rejectionReason: ''
+            }, `批量最终核准：${purchase.id}；核准人 ${W.me().name}`);
+          } else if (status === W.APPROVAL_PENDING) {
+            W.upsert('purchases', {
+              id: purchase.id, approvalStatus: W.APPROVAL_REJECTED, reviewedBy: W.me().name, reviewedAt: at,
+              reviewComment: note, rejectedBy: W.me().name, rejectedAt: at, rejectionReason: note
+            }, `批量审核驳回：${purchase.id}；原因 ${note}`);
+          } else {
+            W.upsert('purchases', {
+              id: purchase.id, approvalStatus: W.APPROVAL_REJECTED, rejectedBy: W.me().name, rejectedAt: at,
+              rejectionReason: note, approvalComment: note
+            }, `批量核准驳回：${purchase.id}；原因 ${note}`);
+          }
+          ok += 1;
+        } catch (error) {
+          failed += 1;
+          errors.push(`${purchase.id}：${error.message || '处理失败'}`);
+        }
+      });
+      const actionText = action === 'review-pass' ? '批量审核通过' : action === 'approve-pass' ? '批量核准通过' : '批量驳回';
+      W.logOp('批量审批', 'purchases', '', `${actionText}：成功 ${ok}，跳过 ${skipped}，失败 ${failed}`);
+      W.saveState();
+      W.renderAll();
+      openModal(modalShell(`✅ ${actionText}结果`, `
+        <p>成功 <b class="tag green">${ok}</b> · 跳过 <b class="tag ${skipped ? 'yellow' : 'gray'}">${skipped}</b> · 失败 <b class="tag ${failed ? 'red' : 'gray'}">${failed}</b></p>
+        ${errors.length ? `<div class="twrap" style="max-height:240px;margin-top:8px">${errors.map(error => `<div class="logline">${W.esc(error)}</div>`).join('')}</div>` : '<p class="muted">所选单据已全部处理。</p>'}
+      `, '<button class="btn pri" onclick="closeModal()">完成</button>'));
+      W.toast(`${actionText}完成：成功 ${ok}，跳过 ${skipped}`);
     };
   }
   function purchaseForm(id) {
@@ -1540,7 +1670,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.15服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.16服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

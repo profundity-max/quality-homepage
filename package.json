@@ -30,7 +30,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "identity:bootstrap": "tsx scripts/bootstrap-first-admin.ts",
     "test:e2e:editorial": "playwright test --config playwright.editorial.config.ts",
-    "test:wuzhi-trace": "npm --prefix apps/wuzhi-trace test && npm --prefix apps/wuzhi-trace run test:import-e2e",
+    "test:wuzhi-trace": "npm --prefix apps/wuzhi-trace test && npm --prefix apps/wuzhi-trace run test:browser-e2e",
     "check:wuzhi-trace": "npm --prefix apps/wuzhi-trace run check"
   },
   "dependencies": {
