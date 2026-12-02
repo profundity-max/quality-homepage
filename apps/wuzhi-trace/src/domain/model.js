@@ -26,7 +26,7 @@ const FIELDS = Object.freeze([
   'processName', 'itemType', 'description', 'lineDemand', 'currentQty', 'unitPrice',
   'requiredDate', 'location', 'detailedLocation', 'engineeringApproved', 'engineeringDri',
   'engineeringApprovedAt', 'itemCategory', 'budgetList', 'expenseCategory', 'customerPaid',
-  'bpmConfirmed', 'withinBudget', 'budgetNote', 'importKey',
+  'bpmConfirmed', 'withinBudget', 'budgetNote', 'importKey', 'qtyRaw', 'dateRaw',
 ]);
 
 function sortKeys(value) {

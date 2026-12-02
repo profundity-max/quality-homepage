@@ -16,10 +16,13 @@ const APPROVAL_PENDING = '待审核';
 const APPROVAL_WAITING = '待核准';
 const APPROVAL_APPROVED = '已核准';
 const APPROVAL_REJECTED = '已驳回';
+const APPROVAL_INCOMPLETE = '待补充';
 const APPROVAL_STATUSES = new Set([
+  APPROVAL_INCOMPLETE,
   APPROVAL_PENDING,
   APPROVAL_WAITING,
   APPROVAL_APPROVED,
+  APPROVAL_INCOMPLETE,
   APPROVAL_REJECTED,
 ]);
 const APPROVAL_MODE_TWO_STEP = 'two_step';
@@ -437,7 +440,7 @@ function validatePermissions({ previousData, nextData, fullData, who }) {
                 violations.push(`purchases/${id}：提交人身份与成员名单不一致`);
               }
             }
-          } else if (!admin) {
+          } else if (!admin && status !== APPROVAL_INCOMPLETE) {
             violations.push(`purchases/${id}：新申领单必须从审批路由要求的初始状态开始`);
           }
         } else {
@@ -611,7 +614,9 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
   }
 
   if (collection === 'purchases') {
-    if (!positiveNumber(after.qty)) violations.push('申领数量必须大于 0');
+    if (!positiveNumber(after.qty) && purchaseApprovalStatus(after) !== APPROVAL_INCOMPLETE) {
+      violations.push('申领数量必须大于 0');
+    }
     if (!after.mid || !fullData.materials[after.mid]) violations.push('申领单必须关联有效物料');
     if (!APPROVAL_STATUSES.has(purchaseApprovalStatus(after))) {
       violations.push('申领审批状态无效');

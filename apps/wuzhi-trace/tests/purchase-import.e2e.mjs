@@ -77,30 +77,25 @@ try {
   await page.locator('#purchaseImpFile').setInputFiles(upload);
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   let modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
-  assert.match(modalText, /新增 2/);
-  assert.match(modalText, /重复跳过 1/);
-  assert.match(modalText, /失败 1/);
-  assert.match(modalText, /行7：申领数量必须大于0/);
-  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 2);
+  assert.match(modalText, /已导入 4/);
+  assert.match(modalText, /待补充 1/);
+  assert.match(modalText, /失败 0/);
+  assert.match(modalText, /行7：数量列为空或无法识别/);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 4);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 1);
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
   await page.locator('#purchaseImpFile').setInputFiles(upload);
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
-  assert.match(modalText, /新增 0/);
-  assert.match(modalText, /重复跳过 3/);
-  assert.match(modalText, /失败 1/);
-  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 2);
+  assert.match(modalText, /已导入 4/);
+  assert.match(modalText, /待补充 1/);
+  assert.match(modalText, /失败 0/);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 8);
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
-  const duplicateCount = await page.evaluate(() => {
-    const W = window.WZ;
-    const source = W.list('purchases')[0];
-    const fields = Object.fromEntries(Object.entries(source).filter(([key]) => !['id', 'ts', 'by', 'f', 'importKey'].includes(key)));
-    W.upsert('purchases', { ...fields, approvalStatus: W.APPROVAL_PENDING }, '构造历史重复项');
-    return window.__TEST__.purchaseDuplicatePlan().deletable.length;
-  });
-  assert.equal(duplicateCount, 1);
+  const duplicateCount = await page.evaluate(() => window.__TEST__.purchaseDuplicatePlan().deletable.length);
+  assert.ok(duplicateCount >= 5);
 
   await page.evaluate(() => { window.WZ.SYNC.admin = true; window.WZ.renderAll(); });
   await page.getByRole('button', { name: '申领台账' }).click();
@@ -108,9 +103,35 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#dupCleanupGo').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('重复申领已清理'));
-  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 2);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 3);
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+
+  const noQuantityBase64 = await page.evaluate(async () => {
+    const bytes = await window.WZ.xlsxBuild([{
+      name: '导入模板',
+      rows: [
+        ['存货编码', '存货名称', '规格型号', '单位'],
+        ['NO-QTY-A', '无数量物料A', '规格A', '包'],
+        ['NO-QTY-B', '无数量物料B', '规格B', '个'],
+      ],
+    }]);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
+  });
+  await page.locator('#purchaseImpFile').setInputFiles({
+    name: '没有数量列.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(noQuantityBase64, 'base64'),
+  });
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
+  modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(modalText, /已导入 2/);
+  assert.match(modalText, /待补充 2/);
+  assert.match(modalText, /失败 0/);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => [ '无数量物料A', '无数量物料B' ].some(name => (window.WZ.get('materials', purchase.mid) || {}).name === name) && purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 2);
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 申领导入：跨工作表识别、漏行报告、批内去重、跨批去重、历史重复清理');
+  console.log('PASS 申领导入：跨工作表识别、全行导入、待补充标记、重复保留与手动清理');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.16 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.17 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -15,7 +15,7 @@ window.WZ = (function () {
     'description', 'lineDemand', 'currentQty', 'unitPrice', 'requiredDate', 'location',
     'detailedLocation', 'engineeringApproved', 'engineeringDri', 'engineeringApprovedAt',
     'itemCategory', 'budgetList', 'expenseCategory', 'customerPaid', 'bpmConfirmed',
-    'withinBudget', 'budgetNote', 'importKey'];
+    'withinBudget', 'budgetNote', 'importKey', 'qtyRaw', 'dateRaw'];
   /* ---- 部门 / 区域：可配置清单（设置页维护，localStorage 持久化） ---- */
   const ORG_KEY = 'WZ_ORG_CFG';
   const ORG_SCHEMA_VERSION = 3;
@@ -92,8 +92,8 @@ window.WZ = (function () {
   const ROLES = ['审核员', '核准员', '区域领用人', '隶属区域领用人'];
   const AREA_ROLES = ['区域领用人', '隶属区域领用人'];
   const OFFICE_ROLES = ['审核员', '核准员'];
-  const APPROVAL_PENDING = '待审核', APPROVAL_WAITING = '待核准', APPROVAL_APPROVED = '已核准', APPROVAL_REJECTED = '已驳回';
-  const APPROVAL_STATUSES = [APPROVAL_PENDING, APPROVAL_WAITING, APPROVAL_APPROVED, APPROVAL_REJECTED];
+  const APPROVAL_PENDING = '待审核', APPROVAL_WAITING = '待核准', APPROVAL_APPROVED = '已核准', APPROVAL_REJECTED = '已驳回', APPROVAL_INCOMPLETE = '待补充';
+  const APPROVAL_STATUSES = [APPROVAL_INCOMPLETE, APPROVAL_PENDING, APPROVAL_WAITING, APPROVAL_APPROVED, APPROVAL_REJECTED];
   const APPROVAL_MODE_TWO_STEP = 'two_step';
   const APPROVAL_MODE_REVIEW_ONLY = 'review_only';
   const APPROVAL_MODE_DIRECT_APPROVE = 'direct_approve';
@@ -1837,7 +1837,7 @@ window.WZ = (function () {
   else boot();
 
   return {
-    COLLS, ROLES, AREA_ROLES, OFFICE_ROLES, APPROVAL_PENDING, APPROVAL_WAITING, APPROVAL_APPROVED, APPROVAL_REJECTED, FIELDS,
+    COLLS, ROLES, AREA_ROLES, OFFICE_ROLES, APPROVAL_INCOMPLETE, APPROVAL_PENDING, APPROVAL_WAITING, APPROVAL_APPROVED, APPROVAL_REJECTED, FIELDS,
     APPROVAL_MODE_TWO_STEP, APPROVAL_MODE_REVIEW_ONLY, APPROVAL_MODE_DIRECT_APPROVE, APPROVAL_MODE_LABELS,
     get REGIONS() { return REGIONS; }, get REGION_LABEL() { return REGION_LABEL; }, get DEPTS() { return DEPTS; }, saveOrgCfg,
     state, get state$() { return state; }, SYNC, me, setMe, applyServerIdentity, isRole, isMemberMatched, systemAdminLabel, isSystemAdmin, canManageMaterials, canManageMembers, canImportMaterials, canEditFlow, canCreatePurchase, canReviewPurchase, canApprovePurchase, canConfirm, canConfirmDispatch, roleCapabilities,

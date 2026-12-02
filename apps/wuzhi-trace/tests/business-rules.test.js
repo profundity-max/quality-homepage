@@ -538,3 +538,31 @@ test('申领请购来源只接受 OA请购、行政请购和其他', () => {
     who: areaLead,
   }).join('\n'), /请购来源无效/);
 });
+
+test('数量缺失的导入行可作为待补充保存，但不能以零数量进入审核', () => {
+  const data = stateWith({
+    materials: { m1: rec('m1', { name: '无尘布' }) },
+    members,
+  }).data;
+  const incomplete = rec('p-incomplete', {
+    mid: 'm1', qty: 0, qtyRaw: '', date: '', dateRaw: '',
+    approvalStatus: '待补充', requestSource: '其他', ...twoStepRoute,
+  }, Date.now(), '领用人甲');
+  assert.deepEqual(validateMutation({
+    previousData: { tomb: {}, purchases: {} },
+    nextData: { tomb: {}, purchases: { 'p-incomplete': incomplete } },
+    fullData: data,
+    who: areaLead,
+  }), []);
+
+  const pending = rec('p-incomplete', {
+    mid: 'm1', qty: 0, qtyRaw: '', date: '', dateRaw: '',
+    approvalStatus: '待审核', requestSource: '其他', ...twoStepRoute,
+  }, Date.now() + 1, '领用人甲');
+  assert.match(validateMutation({
+    previousData: { tomb: {}, purchases: { 'p-incomplete': incomplete } },
+    nextData: { tomb: {}, purchases: { 'p-incomplete': pending } },
+    fullData: data,
+    who: areaLead,
+  }).join('\n'), /申领数量必须大于 0/);
+});

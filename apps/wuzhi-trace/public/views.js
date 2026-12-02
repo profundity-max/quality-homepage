@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.16 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.17 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -239,7 +239,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.16 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.17 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -440,9 +440,9 @@
       ['4. 请购数量必须大于0，申请时间必填，推荐格式 YYYY-MM-DD。'],
       ['5. OA模板没有“请购来源”列，因此导入后默认归为“OA请购”；行政请购和其他来源请在申领台账中编辑。'],
       ['6. 未匹配到物料档案时，系统会按OA模板中的编码、名称、规格、单位、物品类型自动创建物料。'],
-      ['7. 导入申领会按当前登录人的成员名单路由进入待审核或待核准，不会绕过审核与核准。'],
-      ['8. 同一文件重复导入不会重复生成申领；文件内重复行和台账中已有相同业务数据会自动跳过。'],
-      ['9. 导入结果会分别显示新增、重复跳过、失败和空白行；失败行按提示修正后可再次导入。'],
+      ['7. 资料完整且审批路由正常时进入待审核或待核准；数量、日期或物料缺失时仍会导入，并标记为“待补充”。'],
+      ['8. 同一文件的非空行全部导入；系统不会因业务字段相同而自动跳过，重复数据可在导入后使用“清理重复”人工检查。'],
+      ['9. 表格中的非空行全部导入；数量或日期缺失时仍会导入并标记为“待补充”，不再按重复字段自动跳过。'],
       ['10. “申领台账”工作表是本次导出时的业务快照，可查看和归档；如需导入，请把数据填在有完整表头的工作表。'],
     ];
     try {
@@ -464,8 +464,8 @@
   function purchaseImportResult(result) {
     const details = [...result.warnings, ...result.errors];
     openModal(modalShell('📥 申领 Excel 导入结果', `
-      <p>共读取 <b>${result.total}</b> 行：新增 <b class="tag green">${result.ok}</b> · 重复跳过 <b class="tag ${result.duplicate ? 'yellow' : 'gray'}">${result.duplicate}</b> · 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
-      <p class="muted">只有“新增”会写入台账；重复项和空白行不会重复记录。失败行请按行号修正后再次导入。</p>
+      <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
+      <p class="muted">Excel 中的非空行都会写入台账，不再按重复字段跳过。数量为空或无法识别时，整行仍会导入并标记为“待补充”。</p>
       <div class="twrap" style="max-height:300px;margin-top:8px">${details.length
         ? details.map(message => `<div class="logline">${W.esc(message)}</div>`).join('')
         : '<p class="empty">全部导入成功</p>'}</div>
@@ -475,9 +475,15 @@
 
   function importPurchaseRows(rows, mapping, firstDataRow) {
     const route = W.resolveApprovalRoute();
-    if (!route.ok) return { total: 0, ok: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [route.message] };
-    const result = { total: rows.length, ok: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
-    const seenKeys = new Set();
+    const result = { total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
+    const parseQty = raw => {
+      const value = String(raw == null ? '' : raw).trim();
+      const direct = W.num(value);
+      if (direct > 0) return { qty: direct, valid: true };
+      const match = value.match(/-?\d+(?:\.\d+)?/);
+      const parsed = match ? Number(match[0]) : 0;
+      return { qty: parsed > 0 ? parsed : 0, valid: parsed > 0 };
+    };
     rows.forEach((row, index) => {
       const lineNo = Number(firstDataRow || 2) + index;
       const gv = field => mapping[field] != null
@@ -489,23 +495,39 @@
           return;
         }
         const code = gv('code');
-        const materialName = gv('materialName') || gv('name');
-        if (!code && !materialName) throw new Error('存货编码和存货名称均为空');
-        const qty = W.num(gv('qty'));
-        if (qty <= 0) throw new Error('申领数量必须大于0');
+        let materialName = gv('materialName') || gv('name');
+        let materialNeedsCompletion = false;
+        if (!code && !materialName) {
+          materialName = '待补充物料';
+          materialNeedsCompletion = true;
+          result.warnings.push(`行${lineNo}：存货编码和存货名称均为空，已按“待补充物料”原样导入`);
+        }
+        const qtyRaw = gv('qty');
+        const parsedQty = parseQty(qtyRaw);
+        const qty = parsedQty.qty;
+        if (!parsedQty.valid) {
+          result.warnings.push(`行${lineNo}：数量列为空或无法识别（原值“${qtyRaw || '空'}”），已原样导入并标记为待补充`);
+        }
         const dateRaw = gv('date');
-        if (!dateRaw) throw new Error('申领日期不能为空');
-        const date = W.normDate(dateRaw);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`申领日期「${dateRaw}」格式无效`);
+        const normalizedDate = dateRaw ? W.normDate(dateRaw) : '';
+        const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate);
+        const date = dateValid ? normalizedDate : dateRaw;
+        if (!dateValid) {
+          result.warnings.push(`行${lineNo}：申领日期为空或格式无法识别（原值“${dateRaw || '空'}”），已原样导入并标记为待补充`);
+        }
         const sourceRaw = gv('requestSource');
-        const requestSource = !sourceRaw || /^OA/i.test(sourceRaw)
+        let requestSource = !sourceRaw || /^OA/i.test(sourceRaw)
           ? 'OA请购'
           : sourceRaw.includes('行政')
             ? '行政请购'
             : sourceRaw === '其他'
               ? '其他'
               : '';
-        if (!requestSource) throw new Error(`请购来源「${sourceRaw}」无效，只能填写 OA请购、行政请购或其他`);
+        if (!requestSource) {
+          requestSource = '其他';
+          result.warnings.push(`行${lineNo}：请购来源「${sourceRaw}」无法识别，已归入其他`);
+        }
+        if (!route.ok) result.warnings.push(`行${lineNo}：${route.message}，已先按待补充导入`);
         const spec = gv('spec');
         const unit = gv('unit');
         const itemType = gv('itemType');
@@ -525,7 +547,9 @@
         const candidate = {
           mid: material.id,
           qty,
+          qtyRaw,
           date,
+          dateRaw,
           purpose: gv('purpose'),
           dest: gv('dest') || gv('location'),
           dept: gv('dept'),
@@ -557,32 +581,21 @@
           budgetNote: gv('budgetNote')
         };
         const importKey = W.purchaseImportKey(candidate, material);
-        if (seenKeys.has(importKey)) {
-          result.duplicate += 1;
-          result.warnings.push(`行${lineNo}：与本文件前面的数据重复，已跳过`);
-          return;
-        }
-        seenKeys.add(importKey);
-        const existing = W.list('purchases').find(purchase => purchase.importKey === importKey
-          || W.purchaseImportKey(purchase, W.get('materials', purchase.mid)) === importKey);
-        if (existing) {
-          result.duplicate += 1;
-          result.warnings.push(`行${lineNo}：台账中已有相同申领，已跳过`);
-          return;
-        }
+        const needsCompletion = !parsedQty.valid || !dateValid || !route.ok || materialNeedsCompletion;
         W.upsert('purchases', {
           ...candidate,
           ...W.approvalRouteSnapshot(route, W.currentMember()),
-          approvalStatus: route.initialStatus,
+          approvalStatus: needsCompletion ? W.APPROVAL_INCOMPLETE : route.initialStatus,
           importKey
-        }, `申领 Excel 导入：${materialName || code} ×${W.fmtQty(qty)}；自动路由 ${route.initialStatus}`);
+        }, `申领 Excel 导入：${materialName || code} ×${W.fmtQty(qty)}；${needsCompletion ? '待补充' : '自动路由 ' + route.initialStatus}`);
         result.ok += 1;
+        if (needsCompletion) result.needsCompletion += 1;
       } catch (error) {
         result.fail += 1;
         result.errors.push(`行${lineNo}：${error.message}`);
       }
     });
-    W.logOp('导入', 'purchases', '', `Excel 申领导入：读取 ${result.total} 行，新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}，空白 ${result.blank}`);
+    W.logOp('导入', 'purchases', '', `Excel 申领导入：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
     W.saveState();
     return result;
   }
@@ -697,18 +710,17 @@
       return;
     }
     const selected = findPurchaseImportTable(sheets);
-    if (!selected) { W.toast('未找到申领表头，请使用导出的模板并保留“存货编码/存货名称、请购数量、申请时间”列'); return; }
+    if (!selected) { W.toast('未找到申领表头，请至少保留“存货编码”或“存货名称”列'); return; }
     if (!selected.rows.length) { W.toast('没有找到可导入的数据行，请从表头下一行开始填写'); return; }
     const { mapping } = selected;
     if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-    if (mapping.qty == null) { W.toast('模板缺少“申领数量”列'); return; }
-    if (mapping.date == null) { W.toast('模板缺少“申领日期”列'); return; }
     const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow);
     purchaseImportResult(result);
-    W.toast(`申领导入完成：新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}`);
+    W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
   }
 
   function approvalTag(status) {
+    if (status === W.APPROVAL_INCOMPLETE) return '<span class="tag red">待补充</span>';
     if (status === W.APPROVAL_PENDING) return '<span class="tag yellow">待审核</span>';
     if (status === W.APPROVAL_WAITING) return '<span class="tag blue">待核准</span>';
     if (status === W.APPROVAL_APPROVED) return '<span class="tag green">已核准</span>';
@@ -724,7 +736,7 @@
     const status = W.purchaseApprovalStatus(p);
     const actions = [];
     if (canEditPurchase(p)) {
-      actions.push(`<button class="btn sm purchase-row-action" data-edit="${p.id}">编辑</button>`);
+      actions.push(`<button class="btn sm purchase-row-action" data-edit="${p.id}">${status === W.APPROVAL_INCOMPLETE ? '补充资料' : '编辑'}</button>`);
       actions.push(`<button class="btn sm danger purchase-row-action" data-del="${p.id}">删除</button>`);
     }
     if (status === W.APPROVAL_PENDING && W.canReviewPurchase(p)) {
@@ -1048,7 +1060,7 @@
       if (qty <= 0) { W.toast('申领数量必须大于 0'); return; }
       const mid = $('#fMid').value, mt = W.get('materials', mid);
       W.upsert('purchases', {
-        id, mid, qty, date: $('#fDate').value || W.today(), purpose: $('#fPurpose').value.trim(), dest: $('#fDest').value.trim(), dept: $('#fDept').value, requestSource: $('#fSource').value,
+        id, mid, qty, qtyRaw: '', date: $('#fDate').value || W.today(), dateRaw: '', purpose: $('#fPurpose').value.trim(), dest: $('#fDest').value.trim(), dept: $('#fDept').value, requestSource: $('#fSource').value,
         ...W.approvalRouteSnapshot(route, submitter),
         approvalStatus: route.initialStatus, reviewedBy: '', reviewedAt: '', reviewComment: '',
         approvedBy: '', approvedAt: '', approvalComment: '', rejectedBy: '', rejectedAt: '', rejectionReason: ''
@@ -1333,7 +1345,7 @@
     const matNames = [...new Set(W.list('materials').map(m => m.name))];
     const sec = FILTER.qTab || 'docs';
     const docsRows = [];
-    if (st === '' || st === 'all' || ['待审核', '待核准', '已驳回', '待到货'].includes(st)) {
+    if (st === '' || st === 'all' || ['待补充', '待审核', '待核准', '已驳回', '待到货'].includes(st)) {
       for (const p of W.list('purchases').filter(record => W.inScope('purchases', record))) {
         const s = W.purchaseStatus(p);
         const deliveryPending = ['已申领未到货', '部分到货'].includes(s);
@@ -1382,7 +1394,7 @@
         <select id="qMat"><option value="">全部物料</option>${matNames.map(n => `<option ${mat === n ? 'selected' : ''}>${W.esc(n)}</option>`).join('')}</select>
         <select id="qRegion"><option value="">全部区域</option>${W.REGIONS.map(r => `<option value="${r}" ${region === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select>
         <select id="qDept"><option value="">全部部门</option>${W.DEPTS.map(d0 => `<option ${dept === d0 ? 'selected' : ''}>${W.esc(d0)}</option>`).join('')}</select>
-        <select id="qStatus"><option value="">全部状态</option>${['待审核', '待核准', '待到货', '待签收', '待领用确认', '已驳回'].map(s => `<option ${st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <select id="qStatus"><option value="">全部状态</option>${['待补充', '待审核', '待核准', '待到货', '待签收', '待领用确认', '已驳回'].map(s => `<option ${st === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
         <button class="btn sm" id="qAll">全部月份</button>
       </span></h3>
       <div class="twrap"><table><thead><tr><th>类型</th><th>日期</th><th>物料</th><th>数量/状态</th><th>区域</th><th>经手人</th></tr></thead><tbody>${docHtml}</tbody></table></div></div>
@@ -1670,7 +1682,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.16服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.17服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -2076,7 +2088,7 @@
     let headers, rows, mapping, firstDataRow = 2, sheetName = '';
     if (target === 'purchases') {
       const selected = findPurchaseImportTable(sheets);
-      if (!selected) { W.toast('未找到申领表头，请保留“存货编码/存货名称、请购数量、申请时间”列'); return; }
+      if (!selected) { W.toast('未找到申领表头，请至少保留“存货编码”或“存货名称”列'); return; }
       headers = selected.headers;
       rows = selected.rows;
       mapping = selected.mapping;
@@ -2371,11 +2383,9 @@
     if (target === 'materials') { await importMaterialRows(); return; }
     if (target === 'purchases') {
       if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-      if (mapping.qty == null) { W.toast('模板缺少“申领数量”列'); return; }
-      if (mapping.date == null) { W.toast('模板缺少“申领日期”列'); return; }
       const result = importPurchaseRows(rows, mapping, impSession.firstDataRow);
       purchaseImportResult(result);
-      W.toast(`申领导入完成：新增 ${result.ok}，重复跳过 ${result.duplicate}，失败 ${result.fail}`);
+      W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
       return;
     }
     if (['arrivals', 'dispatches'].includes(target) && !W.SYNC.admin) { W.toast('历史到货/分发链路导入仅管理员可执行'); return; }
