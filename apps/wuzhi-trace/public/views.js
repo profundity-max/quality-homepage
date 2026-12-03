@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.18 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.19 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', buy: 'all', qry: 'all', qMat: '', qRegion: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', buy: 'all', buyMat: '', buyDept: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -248,7 +248,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.18 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.19 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -773,10 +773,14 @@
     const canDedupe = W.SYNC.admin || W.SYNC.systemAdmin;
     const month = FILTER.buy;
     const q = FILTER.buyMat || '';
-    const items = W.list('purchases')
-      .filter(p => W.inScope('purchases', p))
+    const dept = FILTER.buyDept || '';
+    const scopedPurchases = W.list('purchases').filter(p => W.inScope('purchases', p));
+    const departments = [...new Set(scopedPurchases.map(p => String(p.dept || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const hasBlankDepartment = scopedPurchases.some(p => !String(p.dept || '').trim());
+    const items = scopedPurchases
       .filter(p => W.inMonth(p.date, month))
       .filter(p => !q || (W.get('materials', p.mid) || {}).name === q)
+      .filter(p => !dept || (dept === '__blank__' ? !String(p.dept || '').trim() : String(p.dept || '').trim() === dept))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const sc = W.scopeInfo();
     const purchaseColumns = purchaseColumnMeta();
@@ -785,10 +789,13 @@
     const scopeNote = sc.mineOnly
       ? `<p class="muted" style="margin:-2px 0 8px">当前为<b>${W.esc(sc.role)}</b>身份：仅显示本人提交的申领单（${items.length} 条）。</p>`
       : '';
-    const matOpts = W.list('materials').map(mt => `<option value="${W.esc(mt.name)}">${W.esc(mt.name)}</option>`).join('');
+    const matOpts = W.list('materials').map(mt => `<option value="${W.esc(mt.name)}" ${q === mt.name ? 'selected' : ''}>${W.esc(mt.name)}</option>`).join('');
+    const deptOpts = departments.map(name => `<option value="${W.esc(name)}" ${dept === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')
+      + (hasBlankDepartment ? `<option value="__blank__" ${dept === '__blank__' ? 'selected' : ''}>未填写部门</option>` : '');
     const reviewable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_PENDING && W.canReviewPurchase(purchase));
     const approvable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_WAITING && W.canApprovePurchase(purchase));
     const hasBatchActions = reviewable.length + approvable.length > 0;
+    const canDeptReturn = Boolean(dept && hasBatchActions);
     const rows = items.map((p, index) => {
       const mt = W.get('materials', p.mid);
       const status = W.purchaseApprovalStatus(p);
@@ -820,11 +827,13 @@
       <span class="batch-count" id="batchSelectedCount">已选 0 条</span>
       ${reviewable.length ? `<button class="btn sm pri" id="btnBatchReview">批量审核通过（${reviewable.length}）</button>` : ''}
       ${approvable.length ? `<button class="btn sm pri" id="btnBatchApprove">批量核准通过（${approvable.length}）</button>` : ''}
+      ${canDeptReturn ? `<button class="btn sm danger" id="btnBatchDeptReject">按部门批量退回（${reviewable.length + approvable.length}）</button>` : ''}
       <button class="btn sm danger" id="btnBatchReject">批量驳回</button>
     </div>` : '';
     pane.innerHTML = `<div class="card purchase-ledger-card"><h3>🛒 申领台账
       <span class="sp">
         <input type="month" id="buyMonth" value="${month === 'all' ? W.thisMonth() : month}">
+        <select id="buyDept"><option value="">全部申请部门</option>${deptOpts}</select>
         <select id="buyMat"><option value="">全部物料</option>${matOpts}</select>
         <button class="btn sm" id="buyAll">全部月份</button>
         <button class="btn sm" id="btnPurchaseExport">⬇ 导出 Excel</button>
@@ -837,6 +846,7 @@
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
       <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div><input type="file" id="purchaseImpFile" accept=".xlsx,.csv" style="display:none"></div>`;
     $('#buyMonth').onchange = e => { FILTER.buy = e.target.value || 'all'; W.renderAll(); };
+    $('#buyDept').onchange = e => { FILTER.buyDept = e.target.value; W.renderAll(); };
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
     $('#buyAll').onclick = () => { FILTER.buy = 'all'; W.renderAll(); };
     $('#btnPurchaseExport').onclick = () => purchaseExport(items, month);
@@ -862,6 +872,12 @@
     if (batchApproveButton) batchApproveButton.onclick = () => batchApprovalForm('approve-pass');
     const batchRejectButton = $('#btnBatchReject');
     if (batchRejectButton) batchRejectButton.onclick = () => batchApprovalForm('reject');
+    const batchDeptRejectButton = $('#btnBatchDeptReject');
+    if (batchDeptRejectButton) batchDeptRejectButton.onclick = () => {
+      batchBoxes.filter(box => !box.disabled).forEach(box => { box.checked = true; });
+      updateBatchSelection();
+      batchApprovalForm('reject');
+    };
     updateBatchSelection();
     const purchaseImportButton = $('#btnPurchaseImport');
     const purchaseImportFile = $('#purchaseImpFile');
@@ -959,7 +975,7 @@
     if (!eligible.length) { W.toast('请先勾选当前身份可处理的待审批单据'); return; }
     const pass = action !== 'reject';
     const title = action === 'review-pass' ? '批量审核通过'
-      : action === 'approve-pass' ? '批量核准通过' : '批量驳回申领';
+      : action === 'approve-pass' ? '批量核准通过' : '批量退回申领';
     const preview = eligible.slice(0, 8).map(purchase => {
       const material = W.get('materials', purchase.mid);
       return `<div class="logline">${W.esc(purchase.date || '')} · ${W.esc(material ? material.name : '（已删物料）')} · ${W.fmtQty(purchase.qty)} · ${W.esc(purchase.by || '')}</div>`;
@@ -967,12 +983,12 @@
     openModal(modalShell(title, `
       <p>已选择 <b>${eligible.length}</b> 条可处理单据${selected.length > eligible.length ? `；另有 ${selected.length - eligible.length} 条无权限或状态已变化，将自动跳过` : ''}。</p>
       <div class="twrap" style="max-height:220px;margin:8px 0">${preview}${eligible.length > 8 ? `<p class="muted">其余 ${eligible.length - 8} 条未逐条展示</p>` : ''}</div>
-      <div class="frow"><label style="flex:1">${pass ? '审批意见（可选，应用到本次全部单据）' : '驳回原因 *（应用到本次全部单据）'}<textarea id="batchApprovalNote" rows="3" style="width:100%"></textarea></label></div>
+      <div class="frow"><label style="flex:1">${pass ? '审批意见（可选，应用到本次全部单据）' : '退回原因 *（应用到本次全部单据）'}<textarea id="batchApprovalNote" rows="3" style="width:100%"></textarea></label></div>
       <p class="muted">系统会逐条重新校验审批权限和当前状态；已变化的单据会跳过并写入结果。</p>
-    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn ${pass ? 'pri' : 'danger'}" id="batchApprovalSave">${pass ? '确认通过' : '确认批量驳回'}</button>`));
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn ${pass ? 'pri' : 'danger'}" id="batchApprovalSave">${pass ? '确认通过' : '确认批量退回'}</button>`));
     $('#batchApprovalSave').onclick = () => {
       const note = $('#batchApprovalNote').value.trim();
-      if (!pass && !note) { W.toast('驳回必须填写原因'); return; }
+      if (!pass && !note) { W.toast('退回必须填写原因'); return; }
       const at = W.nowStr();
       let ok = 0, skipped = 0, failed = 0;
       const errors = [];
@@ -1012,12 +1028,12 @@
             W.upsert('purchases', {
               id: purchase.id, approvalStatus: W.APPROVAL_REJECTED, reviewedBy: W.me().name, reviewedAt: at,
               reviewComment: note, rejectedBy: W.me().name, rejectedAt: at, rejectionReason: note
-            }, `批量审核驳回：${purchase.id}；原因 ${note}`);
+            }, `批量审核退回：${purchase.id}；原因 ${note}`);
           } else {
             W.upsert('purchases', {
               id: purchase.id, approvalStatus: W.APPROVAL_REJECTED, rejectedBy: W.me().name, rejectedAt: at,
               rejectionReason: note, approvalComment: note
-            }, `批量核准驳回：${purchase.id}；原因 ${note}`);
+            }, `批量核准退回：${purchase.id}；原因 ${note}`);
           }
           ok += 1;
         } catch (error) {
@@ -1025,7 +1041,7 @@
           errors.push(`${purchase.id}：${error.message || '处理失败'}`);
         }
       });
-      const actionText = action === 'review-pass' ? '批量审核通过' : action === 'approve-pass' ? '批量核准通过' : '批量驳回';
+      const actionText = action === 'review-pass' ? '批量审核通过' : action === 'approve-pass' ? '批量核准通过' : '批量退回';
       W.logOp('批量审批', 'purchases', '', `${actionText}：成功 ${ok}，跳过 ${skipped}，失败 ${failed}`);
       W.saveState();
       W.renderAll();
@@ -1694,7 +1710,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.18服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.19服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
