@@ -3,7 +3,7 @@
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', buy: 'all', buyMat: '', buyDept: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -773,14 +773,14 @@
     const canDedupe = W.SYNC.admin || W.SYNC.systemAdmin;
     const month = FILTER.buy;
     const q = FILTER.buyMat || '';
-    const dept = FILTER.buyDept || '';
+    const unit = FILTER.buyUnit || '';
     const scopedPurchases = W.list('purchases').filter(p => W.inScope('purchases', p));
-    const departments = [...new Set(scopedPurchases.map(p => String(p.dept || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
-    const hasBlankDepartment = scopedPurchases.some(p => !String(p.dept || '').trim());
+    const requestUnits = [...new Set(scopedPurchases.map(p => String(p.oaRequestUnit || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const hasBlankRequestUnit = scopedPurchases.some(p => !String(p.oaRequestUnit || '').trim());
     const items = scopedPurchases
       .filter(p => W.inMonth(p.date, month))
       .filter(p => !q || (W.get('materials', p.mid) || {}).name === q)
-      .filter(p => !dept || (dept === '__blank__' ? !String(p.dept || '').trim() : String(p.dept || '').trim() === dept))
+      .filter(p => !unit || (unit === '__blank__' ? !String(p.oaRequestUnit || '').trim() : String(p.oaRequestUnit || '').trim() === unit))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const sc = W.scopeInfo();
     const purchaseColumns = purchaseColumnMeta();
@@ -790,12 +790,12 @@
       ? `<p class="muted" style="margin:-2px 0 8px">当前为<b>${W.esc(sc.role)}</b>身份：仅显示本人提交的申领单（${items.length} 条）。</p>`
       : '';
     const matOpts = W.list('materials').map(mt => `<option value="${W.esc(mt.name)}" ${q === mt.name ? 'selected' : ''}>${W.esc(mt.name)}</option>`).join('');
-    const deptOpts = departments.map(name => `<option value="${W.esc(name)}" ${dept === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')
-      + (hasBlankDepartment ? `<option value="__blank__" ${dept === '__blank__' ? 'selected' : ''}>未填写部门</option>` : '');
+    const unitOpts = requestUnits.map(name => `<option value="${W.esc(name)}" ${unit === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')
+      + (hasBlankRequestUnit ? `<option value="__blank__" ${unit === '__blank__' ? 'selected' : ''}>未填写申请课级单位</option>` : '');
     const reviewable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_PENDING && W.canReviewPurchase(purchase));
     const approvable = items.filter(purchase => W.purchaseApprovalStatus(purchase) === W.APPROVAL_WAITING && W.canApprovePurchase(purchase));
     const hasBatchActions = reviewable.length + approvable.length > 0;
-    const canDeptReturn = Boolean(dept && hasBatchActions);
+    const canUnitReturn = Boolean(unit && hasBatchActions);
     const rows = items.map((p, index) => {
       const mt = W.get('materials', p.mid);
       const status = W.purchaseApprovalStatus(p);
@@ -827,13 +827,13 @@
       <span class="batch-count" id="batchSelectedCount">已选 0 条</span>
       ${reviewable.length ? `<button class="btn sm pri" id="btnBatchReview">批量审核通过（${reviewable.length}）</button>` : ''}
       ${approvable.length ? `<button class="btn sm pri" id="btnBatchApprove">批量核准通过（${approvable.length}）</button>` : ''}
-      ${canDeptReturn ? `<button class="btn sm danger" id="btnBatchDeptReject">按部门批量退回（${reviewable.length + approvable.length}）</button>` : ''}
+      ${canUnitReturn ? `<button class="btn sm danger" id="btnBatchUnitReject">按申请课级单位批量退回（${reviewable.length + approvable.length}）</button>` : ''}
       <button class="btn sm danger" id="btnBatchReject">批量驳回</button>
     </div>` : '';
     pane.innerHTML = `<div class="card purchase-ledger-card"><h3>🛒 申领台账
       <span class="sp">
         <input type="month" id="buyMonth" value="${month === 'all' ? W.thisMonth() : month}">
-        <select id="buyDept"><option value="">全部申请部门</option>${deptOpts}</select>
+        <select id="buyUnit"><option value="">全部申请课级单位</option>${unitOpts}</select>
         <select id="buyMat"><option value="">全部物料</option>${matOpts}</select>
         <button class="btn sm" id="buyAll">全部月份</button>
         <button class="btn sm" id="btnPurchaseExport">⬇ 导出 Excel</button>
@@ -846,7 +846,7 @@
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
       <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div><input type="file" id="purchaseImpFile" accept=".xlsx,.csv" style="display:none"></div>`;
     $('#buyMonth').onchange = e => { FILTER.buy = e.target.value || 'all'; W.renderAll(); };
-    $('#buyDept').onchange = e => { FILTER.buyDept = e.target.value; W.renderAll(); };
+    $('#buyUnit').onchange = e => { FILTER.buyUnit = e.target.value; W.renderAll(); };
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
     $('#buyAll').onclick = () => { FILTER.buy = 'all'; W.renderAll(); };
     $('#btnPurchaseExport').onclick = () => purchaseExport(items, month);
@@ -872,8 +872,8 @@
     if (batchApproveButton) batchApproveButton.onclick = () => batchApprovalForm('approve-pass');
     const batchRejectButton = $('#btnBatchReject');
     if (batchRejectButton) batchRejectButton.onclick = () => batchApprovalForm('reject');
-    const batchDeptRejectButton = $('#btnBatchDeptReject');
-    if (batchDeptRejectButton) batchDeptRejectButton.onclick = () => {
+    const batchUnitRejectButton = $('#btnBatchUnitReject');
+    if (batchUnitRejectButton) batchUnitRejectButton.onclick = () => {
       batchBoxes.filter(box => !box.disabled).forEach(box => { box.checked = true; });
       updateBatchSelection();
       batchApprovalForm('reject');

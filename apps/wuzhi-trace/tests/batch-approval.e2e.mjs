@@ -40,9 +40,9 @@ try {
     W.SYNC.systemAdmin = true;
     W.upsert('materials', { id: 'm1', code: 'BATCH-1', name: '批量审批测试物料', unit: '包', safe: 1 }, '批量审批测试物料');
     for (const id of ['p1', 'p2']) {
-      W.upsert('purchases', { id, mid: 'm1', qty: 2, date: '2026-12-01', dept: '品质部', purpose: '批量审核', approvalStatus: W.APPROVAL_PENDING, approvalMode: W.APPROVAL_MODE_TWO_STEP }, '批量审核测试');
+      W.upsert('purchases', { id, mid: 'm1', qty: 2, date: '2026-12-01', dept: '品质部', oaRequestUnit: '品质一课', purpose: '批量审核', approvalStatus: W.APPROVAL_PENDING, approvalMode: W.APPROVAL_MODE_TWO_STEP }, '批量审核测试');
     }
-    W.upsert('purchases', { id: 'p3', mid: 'm1', qty: 3, date: '2026-12-01', dept: '生产部', purpose: '批量核准', approvalStatus: W.APPROVAL_WAITING, approvalMode: W.APPROVAL_MODE_DIRECT_APPROVE }, '批量核准测试');
+    W.upsert('purchases', { id: 'p3', mid: 'm1', qty: 3, date: '2026-12-01', dept: '生产部', oaRequestUnit: '品质二课', purpose: '批量核准', approvalStatus: W.APPROVAL_WAITING, approvalMode: W.APPROVAL_MODE_DIRECT_APPROVE }, '批量核准测试');
     W.renderAll();
   });
   await page.getByRole('button', { name: '申领台账' }).click();
@@ -70,15 +70,15 @@ try {
 
   await page.evaluate(() => {
     const W = window.WZ;
-    for (const [id, dept] of [['r1', '品质部'], ['r2', '生产部'], ['r3', '品质部']]) {
-      W.upsert('purchases', { id, mid: 'm1', qty: 1, date: '2026-12-02', dept, purpose: '按部门退回', approvalStatus: W.APPROVAL_PENDING, approvalMode: W.APPROVAL_MODE_TWO_STEP }, '按部门退回测试');
+    for (const [id, dept, unit] of [['r1', '品质部', '品质一课'], ['r2', '生产部', '品质二课'], ['r3', '品质部', '品质一课']]) {
+      W.upsert('purchases', { id, mid: 'm1', qty: 1, date: '2026-12-02', dept, oaRequestUnit: unit, purpose: '按申请课级单位退回', approvalStatus: W.APPROVAL_PENDING, approvalMode: W.APPROVAL_MODE_TWO_STEP }, '按申请课级单位退回测试');
     }
     W.renderAll();
   });
   await page.getByRole('button', { name: '申领台账' }).click();
-  await page.locator('#buyDept').selectOption('品质部');
+  await page.locator('#buyUnit').selectOption('品质一课');
   assert.equal(await page.locator('[data-batch-id]:not([disabled])').count(), 2);
-  await page.locator('#btnBatchDeptReject').click();
+  await page.locator('#btnBatchUnitReject').click();
   await page.locator('#batchApprovalNote').fill('资料不完整');
   await page.locator('#batchApprovalSave').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('批量退回结果'));
