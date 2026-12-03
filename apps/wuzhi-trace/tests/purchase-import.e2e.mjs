@@ -61,7 +61,15 @@ try {
   await page.getByRole('button', { name: '申领台账' }).click();
 
   const base64 = await page.evaluate(async ({ headers, rows }) => {
+    const hiddenRows = Array.from({ length: 10 }, (_, index) => {
+      const hidden = [...rows[0]];
+      hidden[0] = index + 1;
+      hidden[10] = `HIDDEN-${index + 1}`;
+      hidden[11] = `隐藏错误物料${index + 1}`;
+      return hidden;
+    });
     const bytes = await window.WZ.xlsxBuild([
+      { name: '隐藏错误表', hidden: true, rows: [headers, ...hiddenRows] },
       { name: '申领台账', rows: [[], ['申领数据'], headers, ...rows] },
       { name: '导入模板', rows: [headers] },
     ]);
@@ -77,6 +85,7 @@ try {
   await page.locator('#purchaseImpFile').setInputFiles(upload);
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   let modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(modalText, /本次读取工作表：申领台账/);
   assert.match(modalText, /已导入 4/);
   assert.match(modalText, /待补充 1/);
   assert.match(modalText, /失败 0/);

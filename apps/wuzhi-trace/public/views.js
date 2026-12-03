@@ -1,10 +1,19 @@
-/* 物资申领与消耗追溯 V1.2.17 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.18 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
   const FILTER = { dash: 'all', buy: 'all', qry: 'all', qMat: '', qRegion: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
+  function importSheetEntries(sheets) {
+    const meta = sheets && sheets.__sheetInfo;
+    return Object.entries(sheets || {}).filter(([name]) => !(meta && meta.sheets && meta.sheets[name] && meta.sheets[name].hidden));
+  }
+  function activeImportSheet(sheets) {
+    const entries = importSheetEntries(sheets);
+    const active = sheets && sheets.__sheetInfo && sheets.__sheetInfo.activeSheet;
+    return (active && entries.find(([name]) => name === active)) || entries[0] || [];
+  }
 
   /* ---------------- 模态 ---------------- */
   function openModal(html) {
@@ -239,7 +248,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.17 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.18 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -464,6 +473,7 @@
   function purchaseImportResult(result) {
     const details = [...result.warnings, ...result.errors];
     openModal(modalShell('📥 申领 Excel 导入结果', `
+      ${result.sourceSheet ? `<p class="muted">本次读取工作表：<b>${W.esc(result.sourceSheet)}</b></p>` : ''}
       <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
       <p class="muted">Excel 中的非空行都会写入台账，不再按重复字段跳过。数量为空或无法识别时，整行仍会导入并标记为“待补充”。</p>
       <div class="twrap" style="max-height:300px;margin-top:8px">${details.length
@@ -473,9 +483,9 @@
     W.renderAll();
   }
 
-  function importPurchaseRows(rows, mapping, firstDataRow) {
+  function importPurchaseRows(rows, mapping, firstDataRow, sourceSheet) {
     const route = W.resolveApprovalRoute();
-    const result = { total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
+    const result = { sourceSheet: sourceSheet || '', total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
     const parseQty = raw => {
       const value = String(raw == null ? '' : raw).trim();
       const direct = W.num(value);
@@ -595,7 +605,7 @@
         result.errors.push(`行${lineNo}：${error.message}`);
       }
     });
-    W.logOp('导入', 'purchases', '', `Excel 申领导入：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
+    W.logOp('导入', 'purchases', '', `Excel 申领导入（${result.sourceSheet || '未知工作表'}）：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
     W.saveState();
     return result;
   }
@@ -692,8 +702,10 @@
 
   function findPurchaseImportTable(sheets) {
     let best = null;
-    for (const [sheetName, rows] of Object.entries(sheets || {})) {
+    const activeSheet = sheets && sheets.__sheetInfo && sheets.__sheetInfo.activeSheet;
+    for (const [sheetName, rows] of importSheetEntries(sheets)) {
       const candidate = inspectPurchaseSheet(sheetName, rows);
+      if (candidate && sheetName === activeSheet && candidate.populated > 0) candidate.score += 100000;
       if (candidate && (!best || candidate.score > best.score)) best = candidate;
     }
     return best;
@@ -714,7 +726,7 @@
     if (!selected.rows.length) { W.toast('没有找到可导入的数据行，请从表头下一行开始填写'); return; }
     const { mapping } = selected;
     if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow);
+    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName);
     purchaseImportResult(result);
     W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
   }
@@ -1682,7 +1694,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.17服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.18服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -1946,15 +1958,15 @@
     const sheets = await W.xlsxRead(bytes);
     const norm = h => String(h || '').replace(/\s+/g, '');
     let pick = null;
-    for (const [name, rows] of Object.entries(sheets)) {
+    for (const [name, rows] of importSheetEntries(sheets)) {
       if (!rows || !rows.length) continue;
       const hs = rows[0].map(norm);
       if (hs.includes('存货编码') && (hs.includes('存货名称') || hs.includes('物料名称'))) { pick = { name: name, rows: rows }; break; }
     }
     if (!pick) {
-      const first = Object.keys(sheets)[0];
-      if (!first) throw new Error('文件里没有工作表');
-      pick = { name: first, rows: sheets[first] || [] };
+      const [first, firstRows] = activeImportSheet(sheets);
+      if (!first) throw new Error('文件里没有可见工作表');
+      pick = { name: first, rows: firstRows || [] };
     }
     const rows = pick.rows || [];
     if (rows.length < 2) return { pickName: pick.name, headers: [], mapping: {}, plan: { add: [], upd: [], skip: 0, empty: true } };
@@ -2096,9 +2108,9 @@
       sheetName = selected.sheetName;
       if (!rows.length) { W.toast('文件没有数据行'); return; }
     } else {
-      const first = Object.keys(sheets)[0];
-      if (!first) { W.toast('文件里没有工作表'); return; }
-      const rawRows = sheets[first] || [];
+      const [first, rawSheet] = activeImportSheet(sheets);
+      if (!first) { W.toast('文件里没有可见工作表'); return; }
+      const rawRows = rawSheet || [];
       if (rawRows.length < 2) { W.toast('文件没有数据行'); return; }
       headers = rawRows[0].map(h => String(h || '').trim());
       rows = rawRows.slice(1);
@@ -2383,7 +2395,7 @@
     if (target === 'materials') { await importMaterialRows(); return; }
     if (target === 'purchases') {
       if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-      const result = importPurchaseRows(rows, mapping, impSession.firstDataRow);
+      const result = importPurchaseRows(rows, mapping, impSession.firstDataRow, impSession.sheetName);
       purchaseImportResult(result);
       W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
       return;
@@ -2544,7 +2556,8 @@
     oaExportBytes: oaExportBytes,
     oaImportPlan: oaImportPlan,
     importPurchaseRows: importPurchaseRows,
-    purchaseDuplicatePlan: purchaseDuplicatePlan
+    purchaseDuplicatePlan: purchaseDuplicatePlan,
+    findPurchaseImportTable: findPurchaseImportTable
   });
   switchTab(['dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
 })();

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.17 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.18 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -1317,13 +1317,14 @@ window.WZ = (function () {
     return new Uint8Array(await new Response(ds.readable).arrayBuffer());
   }
 
-  async function xlsxBuild(sheets) {  // sheets:[{name, rows:[[cell,...],...]}]
+  async function xlsxBuild(sheets) {  // sheets:[{name, rows:[[cell,...],...], hidden?:boolean}]
     const files = [];
     const xmlEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const colName = i => { let s = ''; i++; while (i) { s = String.fromCharCode(65 + (i - 1) % 26) + s; i = Math.floor((i - 1) / 26); } return s; };
     files.push({ name: '[Content_Types].xml', data: new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' + sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>') });
     files.push({ name: '_rels/.rels', data: new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') });
-    files.push({ name: 'xl/workbook.xml', data: new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>') });
+    const activeTab = Math.max(0, sheets.findIndex(s => !s.hidden));
+    files.push({ name: 'xl/workbook.xml', data: new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="' + activeTab + '"/></bookViews><sheets>' + sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" ${s.hidden ? 'state="hidden" ' : ''}r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>') });
     files.push({ name: 'xl/_rels/workbook.xml.rels', data: new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') + '</Relationships>') });
     sheets.forEach((s, i) => {
       let rowsXml = '';
@@ -1544,7 +1545,15 @@ window.WZ = (function () {
       shared = [...xml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlText(x[1])).join(''));
     }
     const wbXml = new TextDecoder().decode(files['xl/workbook.xml']);
-    const names = [...wbXml.matchAll(/<sheet[^>]*name="([^"]*)"[^>]*r:id="rId(\d+)"[^>]*\/?>/g)].map(m => ({ name: xmlText(m[1]), rid: Number(m[2]) }));
+    const names = [...wbXml.matchAll(/<sheet\b([^>]*)\/?>/g)].map(m => {
+      const attrs = m[1] || '';
+      const name = attrs.match(/\bname="([^"]*)"/);
+      const rid = attrs.match(/\br:id="rId(\d+)"/);
+      const state = attrs.match(/\bstate="([^"]*)"/);
+      return { name: xmlText(name ? name[1] : ''), rid: Number(rid ? rid[1] : 0), state: state ? state[1] : 'visible' };
+    }).filter(sheet => sheet.name && sheet.rid);
+    const activeTabMatch = wbXml.match(/\bactiveTab="(\d+)"/);
+    const activeIndex = activeTabMatch ? Number(activeTabMatch[1]) : 0;
     const relXml = files['xl/_rels/workbook.xml.rels'] ? new TextDecoder().decode(files['xl/_rels/workbook.xml.rels']) : '';
     const rels = {};
     for (const m of relXml.matchAll(/<Relationship[^>]*Id="rId(\d+)"[^>]*Target="([^"]*)"[^>]*\/?>/g)) rels[Number(m[1])] = 'xl/' + m[2].replace(/^\//, '').replace(/^xl\//, '');
@@ -1576,6 +1585,13 @@ window.WZ = (function () {
       }
       out[sh.name] = rows;
     }
+    Object.defineProperty(out, '__sheetInfo', {
+      enumerable: false,
+      value: {
+        activeSheet: names[activeIndex] ? names[activeIndex].name : '',
+        sheets: Object.fromEntries(names.map(sheet => [sheet.name, { hidden: sheet.state === 'hidden' || sheet.state === 'veryHidden' }]))
+      }
+    });
     return out;
   }
   async function maybeInflate(files, name) { return files[name]; }   // zipRead 已解压
