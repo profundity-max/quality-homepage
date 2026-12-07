@@ -47,7 +47,7 @@ const applications: readonly PortalApplication[] = [
     summary:
       "支持申领两级审批与批量处理、OA/行政双模板导入与自动字段映射、OA/行政请购来源分析、成员区域归属、到货签收并自动带出申领上下文、指定领用人分发、库存预警与台账导出。",
     category: "物资管理",
-    version: "V1.2.21",
+    version: "V1.2.23",
     owner: "品质部",
     status: "available",
     href: "/apps/wuzhi-trace",

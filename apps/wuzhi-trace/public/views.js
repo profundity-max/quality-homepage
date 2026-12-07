@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.21 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.23 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -16,8 +16,9 @@
   }
 
   /* ---------------- 模态 ---------------- */
-  function openModal(html) {
+  function openModal(html, maxWidth = '640px') {
     const mask = $('#modalMask'), box = $('#modalBox');
+    box.style.maxWidth = maxWidth;
     box.innerHTML = html;
     mask.classList.add('show');
   }
@@ -248,7 +249,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.21 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.23 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -1252,8 +1253,8 @@
     const pendingRows = pendingPurchases.map(purchase => {
       const material = W.get('materials', purchase.mid);
       const arrived = W.arrivalsOf(purchase.id).reduce((sum, arrival) => sum + W.num(arrival.arrQty), 0);
-      return `<tr><td>${W.esc(purchase.date)}</td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td>${arrivalContextCells(purchase)}<td class="num-cell">${W.fmtQty(purchase.qty)}</td><td class="num-cell">${W.fmtQty(arrived)}</td><td class="num-cell"><b>${W.fmtQty(purchaseRemainingQty(purchase))}</b></td><td>${W.esc(purchase.by || '—')}</td><td>${W.esc(purchase.approvedBy || purchase.approverName || '—')}</td><td><button class="btn sm pri" data-arrival-link="${purchase.id}">登记到货</button></td></tr>`;
-    }).join('') || '<tr><td colspan="12" class="empty">暂无已核准待关联到货的申领单</td></tr>';
+      return `<tr><td><label class="batch-check" title="选择后批量登记到货"><input type="checkbox" data-arrival-pick="${purchase.id}" aria-label="选择${W.esc(material ? material.name : '申领单')}批量登记到货"></label></td><td>${W.esc(purchase.date)}</td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td>${arrivalContextCells(purchase)}<td class="num-cell">${W.fmtQty(purchase.qty)}</td><td class="num-cell">${W.fmtQty(arrived)}</td><td class="num-cell"><b>${W.fmtQty(purchaseRemainingQty(purchase))}</b></td><td>${W.esc(purchase.by || '—')}</td><td>${W.esc(purchase.approvedBy || purchase.approverName || '—')}</td><td><button class="btn sm pri" data-arrival-link="${purchase.id}">登记到货</button></td></tr>`;
+    }).join('') || '<tr><td colspan="13" class="empty">暂无已核准待关联到货的申领单</td></tr>';
     const items = W.list('arrivals').filter(a => W.inMonth(a.arrDate, month)).sort((a, b) => String(b.arrDate).localeCompare(String(a.arrDate)));
     const rows = items.map(a => {
       const mt = W.get('materials', a.mid);
@@ -1264,8 +1265,11 @@
       return `<tr><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
         <td>${editable && !rc ? `<button class="btn sm pri" data-recv="${a.id}">签收</button> ` : ''}${editable ? `<button class="btn sm" data-edit="${a.id}">编辑</button> <button class="btn sm danger" data-del="${a.id}">删除</button>` : ''}</td></tr>`;
     }).join('') || `<tr><td colspan="11" class="empty">暂无到货记录</td></tr>`;
-    pane.innerHTML = `<div class="card"><h3>📌 已核准待关联到货 <span class="sp muted">审批完成后自动带出，点击后自动关联申领单与物料</span></h3>
-      <div class="twrap" style="max-height:34vh"><table><thead><tr><th>申领日期</th><th>物料</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>申领数量</th><th>已到货</th><th>剩余可到货</th><th>申请人</th><th>核准人</th><th>操作</th></tr></thead><tbody>${pendingRows}</tbody></table></div></div>
+    pane.innerHTML = `<div class="card"><h3>📌 已核准待关联到货
+      <span class="sp muted">审批完成后自动带出，可勾选多条批量登记到货</span>
+      ${editable ? '<button class="btn sm" id="btnBatchArrival" disabled>批量登记到货 <span id="arrivalPickCount">0</span></button>' : ''}
+      </h3>
+      <div class="twrap" style="max-height:34vh"><table><thead><tr><th><input type="checkbox" id="arrivalSelectAll" aria-label="全选已核准待关联到货"></th><th>申领日期</th><th>物料</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>申领数量</th><th>已到货</th><th>剩余可到货</th><th>申请人</th><th>核准人</th><th>操作</th></tr></thead><tbody>${pendingRows}</tbody></table></div></div>
       <div class="card"><h3>🚚 到货登记 & 实收签收
       <span class="sp">
         <input type="month" id="arrMonth" value="${month === 'all' ? W.thisMonth() : month}">
@@ -1277,6 +1281,28 @@
     $('#arrAll').onclick = () => { FILTER.arr = 'all'; W.renderAll(); };
     const add = $('#btnAddArrival');
     if (add) add.onclick = () => arrivalForm(null);
+    const arrivalPicks = [...pane.querySelectorAll('[data-arrival-pick]')];
+    const arrivalSelectAll = $('#arrivalSelectAll');
+    const batchArrivalButton = $('#btnBatchArrival');
+    const arrivalPickCount = $('#arrivalPickCount');
+    const selectedArrivalPids = () => [...pane.querySelectorAll('[data-arrival-pick]:checked')].map(input => input.dataset.arrivalPick);
+    const refreshArrivalPicks = () => {
+      const count = selectedArrivalPids().length;
+      if (arrivalPickCount) arrivalPickCount.textContent = String(count);
+      if (batchArrivalButton) batchArrivalButton.disabled = count === 0;
+      if (arrivalSelectAll) {
+        arrivalSelectAll.disabled = arrivalPicks.length === 0;
+        arrivalSelectAll.checked = count > 0 && count === arrivalPicks.length;
+        arrivalSelectAll.indeterminate = count > 0 && count < arrivalPicks.length;
+      }
+    };
+    if (arrivalSelectAll) arrivalSelectAll.onchange = () => {
+      arrivalPicks.forEach(input => { input.checked = arrivalSelectAll.checked; });
+      refreshArrivalPicks();
+    };
+    arrivalPicks.forEach(input => { input.onchange = refreshArrivalPicks; });
+    refreshArrivalPicks();
+    if (batchArrivalButton) batchArrivalButton.onclick = () => batchArrivalForm(selectedArrivalPids());
     pane.querySelectorAll('[data-arrival-link]').forEach(button => button.onclick = () => arrivalForm(null, button.dataset.arrivalLink));
     pane.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => arrivalForm(b.dataset.edit));
     pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -1309,7 +1335,7 @@
       </div>
       <div class="note info" id="arrivalLinkInfo"></div>
       <p class="muted">一单申领可分批多次到货；到货后由审核员或核准员在本页「签收」。</p>
-    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`));
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`), '960px');
     function refreshArrivalLink() {
       const pid = $('#fPid').value;
       const purchase = W.get('purchases', pid);
@@ -1335,6 +1361,42 @@
       const pid = $('#fPid').value, p = W.get('purchases', pid);
       W.upsert('arrivals', { id, pid, mid: p ? p.mid : '', arrQty: qty, arrDate: $('#fArrDate').value || W.today() }, `到货 ${W.fmtQty(qty)}`);
       closeModal(); W.renderAll(); W.toast('已保存');
+    };
+  }
+
+  function batchArrivalForm(presetPids = []) {
+    const purchases = presetPids
+      .map(pid => W.get('purchases', pid))
+      .filter(purchase => purchase && W.purchaseApprovalStatus(purchase) === W.APPROVAL_APPROVED && purchaseRemainingQty(purchase) > 0);
+    if (!purchases.length) { W.toast('请先勾选可登记到货的已核准申领单'); return; }
+    const rows = purchases.map(purchase => {
+      const material = W.get('materials', purchase.mid);
+      const remaining = purchaseRemainingQty(purchase);
+      const [requestUnit, project, projectStage, stationLocation] = arrivalPurchaseContext(purchase).map(([, value]) => value);
+      return `<tr><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td><td>${W.esc(requestUnit)}</td><td>${W.esc(project)}</td><td>${W.esc(projectStage)}</td><td>${W.esc(stationLocation)}</td><td class="num-cell"><b>${W.fmtQty(remaining)}</b></td><td><input type="number" min="0" max="${remaining}" step="any" value="${remaining}" data-arrival-qty="${purchase.id}" data-arrival-available="${remaining}" aria-label="${W.esc(material ? material.name : '物料')}本次到货数量"></td></tr>`;
+    }).join('');
+    openModal(modalShell('🚚 批量登记到货', `
+      <div class="frow"><label>到货日期 *<input id="fBatchArrDate" type="date" value="${W.esc(W.today())}"></label></div>
+      <div class="twrap" style="max-height:420px"><table><thead><tr><th>物料</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>剩余可到货</th><th>本次到货数量</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted">每个申领单会分别生成独立到货记录，默认本次到货数量等于剩余可到货数量，可逐项调整。</p>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量保存</button>`), '1100px');
+    $('#fSave').onclick = () => {
+      const arrDate = $('#fBatchArrDate').value || W.today();
+      const selected = [...document.querySelectorAll('#modalBox [data-arrival-qty]')].map(input => ({
+        pid: input.dataset.arrivalQty,
+        qty: W.num(input.value),
+        available: W.num(input.dataset.arrivalAvailable)
+      }));
+      if (!selected.length) { W.toast('没有可保存的到货记录'); return; }
+      for (const item of selected) {
+        if (item.qty <= 0) { W.toast('每项到货数量必须大于 0'); return; }
+        if (item.qty > item.available) { W.toast('本次到货数量不能超过剩余可到货数量'); return; }
+      }
+      for (const item of selected) {
+        const purchase = W.get('purchases', item.pid);
+        W.upsert('arrivals', { pid: item.pid, mid: purchase ? purchase.mid : '', arrQty: item.qty, arrDate }, `批量到货 ${W.fmtQty(item.qty)}`);
+      }
+      closeModal(); W.renderAll(); W.toast(`已批量登记 ${selected.length} 条到货记录`);
     };
   }
   function recvForm(aid) {
@@ -1425,8 +1487,24 @@
         <label>分发数量 *<input id="fQty" type="number" min="0" step="any" value="${W.esc(d.qty)}"></label>
         <label>分发时间<input id="fAt" value="${W.esc(d.at)}"></label>
       </div>
+      <div class="dispatch-context-panel" id="dispatchPurchaseContext"></div>
       <p class="muted">下发后由指定领用人确认；区域领用人可确认本区域单据，隶属区域领用人只能确认分配给自己的单据。</p>
-    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`));
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`), '1100px');
+    function refreshDispatchContext() {
+      const arrival = W.get('arrivals', $('#fAid').value);
+      const purchase = arrival && arrival.pid ? W.get('purchases', arrival.pid) : null;
+      const material = arrival ? W.get('materials', arrival.mid) : null;
+      if (!purchase) {
+        $('#dispatchPurchaseContext').innerHTML = '<div class="note warn">未找到关联申领单，无法带出申领上下文。</div>';
+        return;
+      }
+      const contextHtml = arrivalPurchaseContext(purchase).map(([label, value]) =>
+        `<div><span class="muted">${W.esc(label)}</span><br><b>${W.esc(value)}</b></div>`
+      ).join('');
+      $('#dispatchPurchaseContext').innerHTML = `<div class="dispatch-context-head">已自动关联申领：<b>${W.esc(material ? material.name : '（已删物料）')}</b><span class="muted">申领日期 ${W.esc(purchase.date)} · 申领数量 ${W.fmtQty(purchase.qty)}</span></div><div class="dispatch-context-grid">${contextHtml}</div>`;
+    }
+    $('#fAid').onchange = refreshDispatchContext;
+    refreshDispatchContext();
     $('#fRegion').onchange = e => {
       const options = claimantOptions(e.target.value, '');
       $('#fClaimant').innerHTML = options;
@@ -1848,7 +1926,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.21服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.23服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
