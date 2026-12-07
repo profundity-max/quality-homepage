@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.20 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.21 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -248,7 +248,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.20 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.21 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -1217,6 +1217,27 @@
     return Math.max(0, W.num(purchase.qty) - arrived);
   }
 
+  function arrivalPurchaseContext(purchase) {
+    const text = value => String(value == null ? '' : value).trim() || '—';
+    const stationLocation = [...new Set([
+      purchase && purchase.areaStation,
+      purchase && purchase.location,
+      purchase && purchase.detailedLocation
+    ].map(value => String(value == null ? '' : value).trim()).filter(Boolean))].join(' / ') || '—';
+    return [
+      ['申请课级单位', text(purchase && purchase.oaRequestUnit)],
+      ['项目', text(purchase && purchase.project)],
+      ['项目阶段', text(purchase && purchase.projectStage)],
+      ['详细工站地点', stationLocation]
+    ];
+  }
+
+  function arrivalContextCells(purchase) {
+    return arrivalPurchaseContext(purchase)
+      .map(([, value]) => `<td title="${W.esc(value)}"><div class="arrival-context-cell">${W.esc(value)}</div></td>`)
+      .join('');
+  }
+
   function renderArrivals() {
     const pane = $('#pane-arrivals');
     const editable = W.canEditFlow();
@@ -1231,8 +1252,8 @@
     const pendingRows = pendingPurchases.map(purchase => {
       const material = W.get('materials', purchase.mid);
       const arrived = W.arrivalsOf(purchase.id).reduce((sum, arrival) => sum + W.num(arrival.arrQty), 0);
-      return `<tr><td>${W.esc(purchase.date)}</td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td><td class="num-cell">${W.fmtQty(purchase.qty)}</td><td class="num-cell">${W.fmtQty(arrived)}</td><td class="num-cell"><b>${W.fmtQty(purchaseRemainingQty(purchase))}</b></td><td>${W.esc(purchase.by || '—')}</td><td>${W.esc(purchase.approvedBy || purchase.approverName || '—')}</td><td><button class="btn sm pri" data-arrival-link="${purchase.id}">登记到货</button></td></tr>`;
-    }).join('') || '<tr><td colspan="8" class="empty">暂无已核准待关联到货的申领单</td></tr>';
+      return `<tr><td>${W.esc(purchase.date)}</td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td>${arrivalContextCells(purchase)}<td class="num-cell">${W.fmtQty(purchase.qty)}</td><td class="num-cell">${W.fmtQty(arrived)}</td><td class="num-cell"><b>${W.fmtQty(purchaseRemainingQty(purchase))}</b></td><td>${W.esc(purchase.by || '—')}</td><td>${W.esc(purchase.approvedBy || purchase.approverName || '—')}</td><td><button class="btn sm pri" data-arrival-link="${purchase.id}">登记到货</button></td></tr>`;
+    }).join('') || '<tr><td colspan="12" class="empty">暂无已核准待关联到货的申领单</td></tr>';
     const items = W.list('arrivals').filter(a => W.inMonth(a.arrDate, month)).sort((a, b) => String(b.arrDate).localeCompare(String(a.arrDate)));
     const rows = items.map(a => {
       const mt = W.get('materials', a.mid);
@@ -1240,18 +1261,18 @@
       const rc = W.receiptOf(a.id);
       const disp = W.dispatchedOf(a.id);
       const recvTag = rc ? `<span class="tag green">已签收 ${W.fmtQty(rc.recvQty)}</span>` : `<span class="tag yellow">待签收</span>`;
-      return `<tr><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td><td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
+      return `<tr><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
         <td>${editable && !rc ? `<button class="btn sm pri" data-recv="${a.id}">签收</button> ` : ''}${editable ? `<button class="btn sm" data-edit="${a.id}">编辑</button> <button class="btn sm danger" data-del="${a.id}">删除</button>` : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="7" class="empty">暂无到货记录</td></tr>`;
+    }).join('') || `<tr><td colspan="11" class="empty">暂无到货记录</td></tr>`;
     pane.innerHTML = `<div class="card"><h3>📌 已核准待关联到货 <span class="sp muted">审批完成后自动带出，点击后自动关联申领单与物料</span></h3>
-      <div class="twrap" style="max-height:34vh"><table><thead><tr><th>申领日期</th><th>物料</th><th>申领数量</th><th>已到货</th><th>剩余可到货</th><th>申请人</th><th>核准人</th><th>操作</th></tr></thead><tbody>${pendingRows}</tbody></table></div></div>
+      <div class="twrap" style="max-height:34vh"><table><thead><tr><th>申领日期</th><th>物料</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>申领数量</th><th>已到货</th><th>剩余可到货</th><th>申请人</th><th>核准人</th><th>操作</th></tr></thead><tbody>${pendingRows}</tbody></table></div></div>
       <div class="card"><h3>🚚 到货登记 & 实收签收
       <span class="sp">
         <input type="month" id="arrMonth" value="${month === 'all' ? W.thisMonth() : month}">
         <button class="btn sm" id="arrAll">全部月份</button>
         ${editable ? '<button class="btn pri sm" id="btnAddArrival">＋ 到货登记</button>' : ''}
       </span></h3>
-      <div class="twrap"><table><thead><tr><th>到货日期</th><th>物料</th><th>关联申领</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <div class="twrap"><table><thead><tr><th>到货日期</th><th>物料</th><th>关联申领</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#arrMonth').onchange = e => { FILTER.arr = e.target.value || 'all'; W.renderAll(); };
     $('#arrAll').onclick = () => { FILTER.arr = 'all'; W.renderAll(); };
     const add = $('#btnAddArrival');
@@ -1296,8 +1317,11 @@
       const currentArrived = purchase ? W.arrivalsOf(purchase.id).reduce((sum, arrival) => sum + W.num(arrival.arrQty), 0) : 0;
       const editingQty = id && purchase && a.pid === purchase.id ? W.num(a.arrQty) : 0;
       const remaining = purchase ? Math.max(0, W.num(purchase.qty) - currentArrived + editingQty) : 0;
+      const contextHtml = arrivalPurchaseContext(purchase).map(([label, value]) =>
+        `<div><span class="muted">${W.esc(label)}</span><br><b>${W.esc(value)}</b></div>`
+      ).join('');
       $('#arrivalLinkInfo').innerHTML = purchase
-        ? `已自动关联：<b>${W.esc(material ? material.name : '（已删物料）')}</b> · 申领数量 ${W.fmtQty(purchase.qty)} · 已到货 ${W.fmtQty(currentArrived)} · 可登记 ${W.fmtQty(remaining)}`
+        ? `<div>已自动关联：<b>${W.esc(material ? material.name : '（已删物料）')}</b> · 申领数量 ${W.fmtQty(purchase.qty)} · 已到货 ${W.fmtQty(currentArrived)} · 可登记 ${W.fmtQty(remaining)}</div><div class="arrival-context-grid">${contextHtml}</div>`
         : '未找到关联申领单';
       const qtyInput = $('#fArrQty');
       qtyInput.max = String(remaining);
@@ -1310,7 +1334,7 @@
       if (qty <= 0) { W.toast('到货数量必须大于 0'); return; }
       const pid = $('#fPid').value, p = W.get('purchases', pid);
       W.upsert('arrivals', { id, pid, mid: p ? p.mid : '', arrQty: qty, arrDate: $('#fArrDate').value || W.today() }, `到货 ${W.fmtQty(qty)}`);
-      closeModal(); W.toast('已保存');
+      closeModal(); W.renderAll(); W.toast('已保存');
     };
   }
   function recvForm(aid) {
@@ -1327,7 +1351,7 @@
       const qty = W.num($('#fRecvQty').value);
       if (qty <= 0) { W.toast('实收数量必须大于 0'); return; }
       W.upsert('receipts', { aid, recvQty: qty, recvBy: W.me().name || '—', recvAt: W.nowStr() }, `签收 ${W.fmtQty(qty)}`);
-      closeModal(); W.toast('签收完成');
+      closeModal(); W.renderAll(); W.toast('签收完成');
     };
   }
 
@@ -1824,7 +1848,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.20服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.21服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
