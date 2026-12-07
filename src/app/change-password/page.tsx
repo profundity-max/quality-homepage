@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { resolvePortalLandingPath } from "@/modules/portal-access";
+
 import styles from "../login/login.module.css";
 import { loginPath, resolveSafeReturnPath } from "../return-path";
 import { getCurrentSession } from "../session";
@@ -13,7 +15,11 @@ export default async function ChangePasswordPage({
   const returnPath = resolveSafeReturnPath((await searchParams).next);
   const session = await getCurrentSession();
   if (!session) redirect(loginPath(returnPath));
-  if (!session.mustChangePassword) redirect(returnPath);
+  const landingPath = resolvePortalLandingPath(
+    returnPath,
+    session.member.appOnlyAccess,
+  );
+  if (!session.mustChangePassword) redirect(landingPath);
 
   return (
     <main className={styles.layout}>
@@ -25,7 +31,7 @@ export default async function ChangePasswordPage({
         <h1 id="change-password-heading">设置你的正式密码</h1>
         <p>临时密码只能用于首次登录。更新后，旧会话会立即失效。</p>
       </section>
-      <ChangePasswordForm returnPath={returnPath} />
+      <ChangePasswordForm returnPath={landingPath} />
     </main>
   );
 }

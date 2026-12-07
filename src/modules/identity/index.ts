@@ -55,6 +55,7 @@ export interface SessionMember {
   username: string;
   displayName: string | null;
   role: Role;
+  appOnlyAccess: boolean;
 }
 
 export type AuthenticateResult =
@@ -179,6 +180,7 @@ export function createIdentityModule({
             username: users.username,
             displayName: users.displayName,
             role: users.role,
+            appOnlyAccess: users.appOnlyAccess,
             passwordHash: users.passwordHash,
             mustChangePassword: users.mustChangePassword,
             disabledAt: users.disabledAt,
@@ -281,6 +283,7 @@ export function createIdentityModule({
             username: user.username,
             displayName: user.displayName,
             role: user.role,
+            appOnlyAccess: user.appOnlyAccess,
           },
           session: newSession,
           mustChangePassword: user.mustChangePassword,
@@ -303,6 +306,7 @@ export function createIdentityModule({
           username: users.username,
           displayName: users.displayName,
           role: users.role,
+          appOnlyAccess: users.appOnlyAccess,
           mustChangePassword: users.mustChangePassword,
         })
         .from(sessions)
@@ -326,6 +330,7 @@ export function createIdentityModule({
               username: row.username,
               displayName: row.displayName,
               role: row.role,
+              appOnlyAccess: row.appOnlyAccess,
             },
             mustChangePassword: row.mustChangePassword,
           }
@@ -523,6 +528,7 @@ export function createIdentityModule({
       username: string;
       displayName: string | null;
       password: string;
+      appOnlyAccess?: boolean;
     }): Promise<void> {
       if (!allowEndToEndTestControl) {
         throw new Error("End-to-end identity control is disabled.");
@@ -535,6 +541,7 @@ export function createIdentityModule({
         displayName: input.displayName?.trim() || null,
         passwordHash: await passwordHasher.hash(input.password),
         role: "reader",
+        appOnlyAccess: input.appOnlyAccess ?? false,
         mustChangePassword: false,
         createdAt,
       });

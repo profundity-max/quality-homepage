@@ -18,6 +18,7 @@ export async function createMemberAction(formData: FormData): Promise<void> {
   const username = readString(formData, "username");
   const displayName = readString(formData, "displayName");
   const role = readString(formData, "role") as Role;
+  const appOnlyAccess = readString(formData, "appOnlyAccess") !== "false";
   const temporaryPassword = readString(formData, "temporaryPassword");
   await runManagementAction("账号已创建。", async (requestingUserId) => {
     await getAccountAdministrationModule().createMember({
@@ -25,9 +26,28 @@ export async function createMemberAction(formData: FormData): Promise<void> {
       username,
       displayName,
       role,
+      appOnlyAccess,
       temporaryPassword,
     });
   });
+}
+
+export async function setApplicationOnlyAccessAction(
+  formData: FormData,
+): Promise<void> {
+  const userId = readString(formData, "userId");
+  const appOnlyAccess = readString(formData, "appOnlyAccess") === "true";
+  await runManagementAction(
+    appOnlyAccess
+      ? "账号已限制为仅访问物资追溯应用。"
+      : "账号已恢复品集完整门户访问。",
+    (requestingUserId) =>
+      getAccountAdministrationModule().setApplicationOnlyAccess({
+        requestingUserId,
+        userId,
+        appOnlyAccess,
+      }),
+  );
 }
 
 export async function resetPasswordAction(formData: FormData): Promise<void> {

@@ -20,6 +20,13 @@ export async function POST(
       { status: 401 },
     );
   }
+
+  if (session.member.appOnlyAccess) {
+    return NextResponse.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
+  }
   try {
     await createKnowledgeEditingService(getDatabase()).takeOverEditLock(
       session.member.id,

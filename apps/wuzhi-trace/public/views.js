@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.21 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.22 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -248,7 +248,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.21 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.22 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -1260,23 +1260,55 @@
       const p = W.get('purchases', a.pid);
       const rc = W.receiptOf(a.id);
       const disp = W.dispatchedOf(a.id);
+      const available = rc ? Math.max(0, W.num(rc.recvQty) - disp) : 0;
       const recvTag = rc ? `<span class="tag green">已签收 ${W.fmtQty(rc.recvQty)}</span>` : `<span class="tag yellow">待签收</span>`;
-      return `<tr><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
+      const dispatchPick = editable && available > 0
+        ? `<label class="batch-check" title="选择后批量下发"><input type="checkbox" data-dispatch-pick="${a.id}" data-dispatch-available="${available}" aria-label="选择${W.esc(mt ? mt.name : '物料')}批量下发"></label>`
+        : '<span class="muted">—</span>';
+      return `<tr><td>${dispatchPick}</td><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
         <td>${editable && !rc ? `<button class="btn sm pri" data-recv="${a.id}">签收</button> ` : ''}${editable ? `<button class="btn sm" data-edit="${a.id}">编辑</button> <button class="btn sm danger" data-del="${a.id}">删除</button>` : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="11" class="empty">暂无到货记录</td></tr>`;
+    }).join('') || `<tr><td colspan="12" class="empty">暂无到货记录</td></tr>`;
     pane.innerHTML = `<div class="card"><h3>📌 已核准待关联到货 <span class="sp muted">审批完成后自动带出，点击后自动关联申领单与物料</span></h3>
       <div class="twrap" style="max-height:34vh"><table><thead><tr><th>申领日期</th><th>物料</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>申领数量</th><th>已到货</th><th>剩余可到货</th><th>申请人</th><th>核准人</th><th>操作</th></tr></thead><tbody>${pendingRows}</tbody></table></div></div>
       <div class="card"><h3>🚚 到货登记 & 实收签收
       <span class="sp">
         <input type="month" id="arrMonth" value="${month === 'all' ? W.thisMonth() : month}">
         <button class="btn sm" id="arrAll">全部月份</button>
+        ${editable ? '<button class="btn sm" id="btnBatchDispatch" disabled>批量物料下发 <span id="arrDispatchSelectedCount">0</span></button>' : ''}
         ${editable ? '<button class="btn pri sm" id="btnAddArrival">＋ 到货登记</button>' : ''}
       </span></h3>
-      <div class="twrap"><table><thead><tr><th>到货日期</th><th>物料</th><th>关联申领</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <p class="muted">勾选多个已签收且仍有可发数量的物料，可一次选择相同分发区域、领用人、隶属区域负责人和时间完成批量下发。</p>
+      <div class="twrap"><table><thead><tr><th><input type="checkbox" id="arrDispatchSelectAll" aria-label="全选可批量下发物料"></th><th>到货日期</th><th>物料</th><th>关联申领</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#arrMonth').onchange = e => { FILTER.arr = e.target.value || 'all'; W.renderAll(); };
     $('#arrAll').onclick = () => { FILTER.arr = 'all'; W.renderAll(); };
     const add = $('#btnAddArrival');
     if (add) add.onclick = () => arrivalForm(null);
+    const dispatchPicks = [...pane.querySelectorAll('[data-dispatch-pick]')];
+    const dispatchAll = $('#arrDispatchSelectAll');
+    const dispatchButton = $('#btnBatchDispatch');
+    const dispatchCount = $('#arrDispatchSelectedCount');
+    const selectedDispatchIds = () => [...pane.querySelectorAll('[data-dispatch-pick]:checked')].map(input => input.dataset.dispatchPick);
+    const updateDispatchSelection = () => {
+      const count = selectedDispatchIds().length;
+      if (dispatchCount) dispatchCount.textContent = String(count);
+      if (dispatchButton) dispatchButton.disabled = count === 0;
+      if (dispatchAll) {
+        dispatchAll.disabled = dispatchPicks.length === 0;
+        dispatchAll.checked = count > 0 && count === dispatchPicks.length;
+        dispatchAll.indeterminate = count > 0 && count < dispatchPicks.length;
+      }
+    };
+    if (dispatchAll) dispatchAll.onchange = () => {
+      dispatchPicks.forEach(input => { input.checked = dispatchAll.checked; });
+      updateDispatchSelection();
+    };
+    dispatchPicks.forEach(input => { input.onchange = updateDispatchSelection; });
+    updateDispatchSelection();
+    if (dispatchButton) dispatchButton.onclick = () => {
+      const ids = selectedDispatchIds();
+      if (!ids.length) { W.toast('请先勾选要下发的物料'); return; }
+      dispatchForm(null, ids);
+    };
     pane.querySelectorAll('[data-arrival-link]').forEach(button => button.onclick = () => arrivalForm(null, button.dataset.arrivalLink));
     pane.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => arrivalForm(b.dataset.edit));
     pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -1401,9 +1433,14 @@
     const members = W.membersForRegion(region);
     return members.map(member => `<option value="${member.id}" ${selectedId === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role)}）</option>`).join('');
   }
-  function dispatchForm(id) {
-    if (id) W.markEdit('dispatches', id);
-    const d = id ? W.get('dispatches', id) : { aid: '', region: W.REGIONS[0] || '', dept: '', subordinateLeaderName: '', qty: '', at: W.nowStr(), claimantId: '', claimantName: '' };
+  function dispatchForm(id, presetAids = []) {
+    if (id) return dispatchEditForm(id);
+    return dispatchBatchForm(presetAids);
+  }
+
+  function dispatchEditForm(id) {
+    W.markEdit('dispatches', id);
+    const d = W.get('dispatches', id);
     const arrivals = W.list('arrivals')
       .filter(a => W.receiptOf(a.id))
       .sort((x, y) => String(y.arrDate).localeCompare(String(x.arrDate)));
@@ -1413,10 +1450,10 @@
       const mt = W.get('materials', a.mid);
       const disp = W.dispatchedOf(a.id);
       const rc = W.receiptOf(a.id);
-      const avail = W.num(rc.recvQty) - disp;
+      const avail = W.num(rc.recvQty) - disp + (d.aid === a.id ? W.num(d.qty) : 0);
       return `<option value="${a.id}" ${d.aid === a.id ? 'selected' : ''}>${W.esc(a.arrDate)} ${W.esc(mt ? mt.name : '?')}（已签收 ${W.fmtQty(rc.recvQty)}，可发 ${W.fmtQty(avail)}）</option>`;
     }).join('');
-    openModal(modalShell(id ? '✏️ 编辑分发' : '📤 物料下发', `
+    openModal(modalShell('✏️ 编辑分发', `
       <div class="frow">
         <label>选择到货批次 *<select id="fAid">${opts}</select></label>
         <label>分发区域 *<select id="fRegion">${W.REGIONS.map(r => `<option value="${r}" ${d.region === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
@@ -1444,7 +1481,87 @@
         at: $('#fAt').value || W.nowStr(), byWho: W.me().name || '—',
         claimantId: claimant.id, claimantName: claimant.name
       }, `下发 ${W.REGION_LABEL[region]} ${claimant.name} ${W.fmtQty(qty)}`);
-      closeModal(); W.toast('已下发，等待领用人签字确认');
+      closeModal(); W.renderAll(); W.toast('已下发，等待领用人签字确认');
+    };
+  }
+
+  function dispatchBatchForm(presetAids = []) {
+    const initialRegion = W.REGIONS[0] || '';
+    const selectedPreset = new Set(presetAids);
+    const arrivals = W.list('arrivals')
+      .filter(a => W.receiptOf(a.id))
+      .map(a => {
+        const rc = W.receiptOf(a.id);
+        return { arrival: a, receipt: rc, available: Math.max(0, W.num(rc.recvQty) - W.dispatchedOf(a.id)) };
+      })
+      .filter(item => item.available > 0)
+      .sort((x, y) => String(y.arrival.arrDate).localeCompare(String(x.arrival.arrDate)));
+    if (!arrivals.length) { W.toast('没有可下发的已签收物料，请先完成到货签收'); return; }
+    if (!W.membersForRegion(initialRegion).length) { W.toast('当前区域没有可用的区域领用人，请先由系统管理员维护成员名单'); return; }
+    const batchRows = arrivals.map(({ arrival, receipt, available }) => {
+      const material = W.get('materials', arrival.mid);
+      const checked = selectedPreset.has(arrival.id);
+      return `<tr><td><input type="checkbox" data-dispatch-pick="${arrival.id}" data-dispatch-available="${available}" ${checked ? 'checked' : ''} aria-label="选择${W.esc(material ? material.name : '物料')}"></td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b><br><span class="muted">${W.esc(arrival.arrDate)} · 已签收 ${W.fmtQty(receipt.recvQty)} · 已分发 ${W.fmtQty(W.dispatchedOf(arrival.id))}</span></td><td class="num-cell"><b>${W.fmtQty(available)}</b></td><td><input type="number" min="0" max="${available}" step="any" data-dispatch-qty="${arrival.id}" value="${available}" ${checked ? '' : 'disabled'} aria-label="${W.esc(material ? material.name : '物料')}本次下发数量"></td></tr>`;
+    }).join('');
+    openModal(modalShell('📤 批量物料下发', `
+      <div class="frow">
+        <label>分发区域 *<select id="fRegion">${W.REGIONS.map(r => `<option value="${r}" ${initialRegion === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
+        <label>领用人 *<select id="fClaimant">${claimantOptions(initialRegion, '')}</select></label>
+        <label>隶属区域负责人<input id="fSubordinateLeader" placeholder="可手动输入姓名"></label>
+        <label>分发时间<input id="fAt" value="${W.esc(W.nowStr())}"></label>
+      </div>
+      <div class="batch-bar"><span class="batch-title">选择物料</span><span class="batch-count" id="fBatchDispatchCount">已选 0 项</span></div>
+      <div class="twrap" style="max-height:320px"><table><thead><tr><th><input type="checkbox" id="fDispatchSelectAll" aria-label="全选可下发物料"></th><th>物料 / 签收信息</th><th>可发数量</th><th>本次数量</th></tr></thead><tbody>${batchRows}</tbody></table></div>
+      <p class="muted">每一项会分别生成独立分发记录，保留对应申领、签收和到货追溯关系；下发后由同一指定领用人确认。</p>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量下发</button>`));
+    const refreshBatchSelection = () => {
+      const picks = [...document.querySelectorAll('#modalBox [data-dispatch-pick]')];
+      let count = 0;
+      picks.forEach(pick => {
+        const qty = document.querySelector(`#modalBox [data-dispatch-qty="${pick.dataset.dispatchPick}"]`);
+        if (qty) qty.disabled = !pick.checked;
+        if (pick.checked) count += 1;
+      });
+      $('#fBatchDispatchCount').textContent = `已选 ${count} 项`;
+      const all = $('#fDispatchSelectAll');
+      all.checked = count > 0 && count === picks.length;
+      all.indeterminate = count > 0 && count < picks.length;
+    };
+    document.querySelectorAll('#modalBox [data-dispatch-pick]').forEach(pick => { pick.onchange = refreshBatchSelection; });
+    $('#fDispatchSelectAll').onchange = e => {
+      document.querySelectorAll('#modalBox [data-dispatch-pick]').forEach(pick => { pick.checked = e.target.checked; });
+      refreshBatchSelection();
+    };
+    refreshBatchSelection();
+    $('#fRegion').onchange = e => {
+      const options = claimantOptions(e.target.value, '');
+      $('#fClaimant').innerHTML = options;
+      if (!options) W.toast('该区域尚未配置区域领用人');
+    };
+    $('#fSave').onclick = () => {
+      const region = $('#fRegion').value;
+      const claimant = W.memberById($('#fClaimant').value);
+      if (!claimant) { W.toast('请选择领用人'); return; }
+      const selectedRows = [...document.querySelectorAll('#modalBox [data-dispatch-pick]:checked')].map(pick => {
+        const available = W.num(pick.dataset.dispatchAvailable);
+        const qtyInput = document.querySelector(`#modalBox [data-dispatch-qty="${pick.dataset.dispatchPick}"]`);
+        return { aid: pick.dataset.dispatchPick, available, qty: W.num(qtyInput && qtyInput.value) };
+      });
+      if (!selectedRows.length) { W.toast('请至少勾选一项物料'); return; }
+      for (const item of selectedRows) {
+        if (item.qty <= 0) { W.toast('每项下发数量必须大于 0'); return; }
+        if (item.qty > item.available) { W.toast('本次下发数量不能超过可发数量'); return; }
+      }
+      const subordinateLeaderName = $('#fSubordinateLeader').value.trim();
+      const at = $('#fAt').value || W.nowStr();
+      for (const item of selectedRows) {
+        const arrival = W.get('arrivals', item.aid);
+        W.upsert('dispatches', {
+          aid: item.aid, mid: arrival ? arrival.mid : '', region, dept: claimant.dept || '', subordinateLeaderName, qty: item.qty,
+          at, byWho: W.me().name || '—', claimantId: claimant.id, claimantName: claimant.name
+        }, `批量下发 ${W.REGION_LABEL[region]} ${claimant.name} ${W.fmtQty(item.qty)}`);
+      }
+      closeModal(); W.renderAll(); W.toast(`已批量下发 ${selectedRows.length} 项物料，等待领用人签字确认`);
     };
   }
 
@@ -1848,7 +1965,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.21服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.22服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

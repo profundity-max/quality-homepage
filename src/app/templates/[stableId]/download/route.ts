@@ -19,6 +19,13 @@ export async function GET(
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
 
+  if (session.member.appOnlyAccess) {
+    return NextResponse.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
+  }
+
   const service = createTemplateService(getDatabase(), {
     storage: createDiskFileStorage(resolveDataDirectory()),
     scanner: { scan: async () => ({ safe: true }) },

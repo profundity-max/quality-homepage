@@ -30,6 +30,13 @@ export async function POST(request: Request) {
   const session = await getCurrentSession();
   if (!session || session.mustChangePassword)
     return Response.json({ error: "Unauthorized" }, { status: 401 });
+
+  if (session.member.appOnlyAccess) {
+    return Response.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
+  }
   if (Number(request.headers.get("content-length") ?? 0) > 2048)
     return Response.json({ error: "Invalid payload" }, { status: 400 });
   let value: unknown;

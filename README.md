@@ -27,11 +27,14 @@ npm run e2e:serve
 
 | 账号          | 密码                           | 角色                | 用途                                 |
 | ------------- | ------------------------------ | ------------------- | ------------------------------------ |
-| `member`      | `member secure password`       | 阅读者              | 浏览首页/知识/新人路线/模板/书单     |
+| `member`      | `member secure password`       | 阅读者（完整门户）  | 浏览首页/知识/新人路线/模板/书单     |
+| `app-only-member` | `app only secure password` | 阅读者（仅物资追溯） | 验证受限账号只能进入物资申领与消耗追溯 |
 | `editor`      | `editor secure password`       | 编辑者              | 编辑发布文章、查看版本历史           |
 | `columnadmin` | `column admin secure password` | 管理员（免首改密）  | 栏目/主题管理、内容复核              |
 | `admin`       | `correct horse battery staple` | 管理员（bootstrap） | **首次登录会被强制改密**（产品行为） |
 
+> 新建账号在账户管理中默认选择“仅物资追溯应用”；需要浏览知识门户的内部账号应显式选择“品集完整门户”。
+>
 > 演示数据在 `.data/e2e/`（被 `.gitignore` 忽略）。`npm run e2e:serve` 每次会**清空重建** seed 数据。
 > 生产/正式环境需要 PostgreSQL：见 `docs/deployment.md` 与 `.env.example`。
 

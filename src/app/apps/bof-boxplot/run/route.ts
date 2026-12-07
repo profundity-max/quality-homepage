@@ -24,6 +24,12 @@ export async function GET(request: Request): Promise<NextResponse> {
       },
     });
   }
+  if (session.member.appOnlyAccess) {
+    return new NextResponse("账号仅允许访问物资申领与消耗追溯应用", {
+      status: 403,
+      headers: privateHeaders,
+    });
+  }
 
   try {
     const html = await readFile(

@@ -11,6 +11,7 @@ import {
   disableMemberAction,
   resetPasswordAction,
   restoreMemberAction,
+  setApplicationOnlyAccessAction,
   setLearningStatsExclusionAction,
   unlockMemberAction,
   updateMemberIdentityAction,
@@ -115,6 +116,13 @@ export default async function AccountManagementPage({
                 </select>
               </label>
               <label>
+                访问范围
+                <select name="appOnlyAccess" defaultValue="true">
+                  <option value="true">仅物资追溯应用</option>
+                  <option value="false">品集完整门户</option>
+                </select>
+              </label>
+              <label>
                 临时密码
                 <input
                   name="temporaryPassword"
@@ -180,6 +188,7 @@ export default async function AccountManagementPage({
                 <tr>
                   <th scope="col">姓名（账号）</th>
                   <th scope="col">角色</th>
+                  <th scope="col">访问范围</th>
                   <th scope="col">账号状态</th>
                   <th scope="col">登录状态</th>
                   <th scope="col">学习统计</th>
@@ -200,6 +209,17 @@ export default async function AccountManagementPage({
                       <td>
                         <span className={styles.badge}>
                           {roleNames[member.role]}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            member.appOnlyAccess
+                              ? styles.warningBadge
+                              : styles.badge
+                          }
+                        >
+                          {member.appOnlyAccess ? "仅物资追溯" : "完整门户"}
                         </span>
                       </td>
                       <td>
@@ -279,6 +299,24 @@ export default async function AccountManagementPage({
                                   </select>
                                 </label>
                                 <button type="submit">更新角色</button>
+                              </form>
+                              <form action={setApplicationOnlyAccessAction}>
+                                <input
+                                  type="hidden"
+                                  name="userId"
+                                  value={member.id}
+                                />
+                                <label>
+                                  调整 {member.username} 的访问范围
+                                  <select
+                                    name="appOnlyAccess"
+                                    defaultValue={String(member.appOnlyAccess)}
+                                  >
+                                    <option value="true">仅物资追溯应用</option>
+                                    <option value="false">品集完整门户</option>
+                                  </select>
+                                </label>
+                                <button type="submit">更新访问范围</button>
                               </form>
                             </div>
                           </ActionDialog>

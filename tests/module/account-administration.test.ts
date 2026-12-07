@@ -122,6 +122,49 @@ describe("account administration", () => {
     ).rejects.toThrow(/administrator/i);
   });
 
+  test("an administrator can switch an account between app-only and full-portal access", async () => {
+    database = new PGlite();
+    await migrate(database);
+    await bootstrapFirstAdministrator({
+      database,
+      username: "admin",
+      displayName: "品质管理员",
+      password: "correct horse battery staple",
+    });
+    const identity = createIdentityModule({ database });
+    const administrator = await identity.authenticate({
+      username: "admin",
+      password: "correct horse battery staple",
+    });
+    expect(administrator.kind).toBe("authenticated");
+    if (administrator.kind !== "authenticated") return;
+    await completeFirstPasswordChange(identity, administrator);
+    const accounts = createAccountAdministrationModule({ database });
+
+    await accounts.createMember({
+      requestingUserId: administrator.member.id,
+      username: "app-only-reader",
+      displayName: "仅应用成员",
+      role: "reader",
+      appOnlyAccess: true,
+      temporaryPassword: "app only temporary password",
+    });
+    let member = (await accounts.listMembers(administrator.member.id)).find(
+      (item) => item.username === "app-only-reader",
+    );
+    expect(member?.appOnlyAccess).toBe(true);
+
+    await accounts.setApplicationOnlyAccess({
+      requestingUserId: administrator.member.id,
+      userId: member!.id,
+      appOnlyAccess: false,
+    });
+    member = (await accounts.listMembers(administrator.member.id)).find(
+      (item) => item.username === "app-only-reader",
+    );
+    expect(member?.appOnlyAccess).toBe(false);
+  });
+
   test("a temporary administrator cannot forge management calls before first password change", async () => {
     database = new PGlite();
     await migrate(database);

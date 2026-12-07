@@ -29,6 +29,11 @@ export async function GET(
         status: 401,
         headers: privateHeaders,
       });
+    if (session.member.appOnlyAccess)
+      return new NextResponse("账号仅允许访问物资申领与消耗追溯应用", {
+        status: 403,
+        headers: privateHeaders,
+      });
     const { id } = await params;
     const match = /^([0-9a-f-]{36})\.(png|jpe?g|gif|webp)$/.exec(id);
     const notFound = () =>

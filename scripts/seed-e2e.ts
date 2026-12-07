@@ -45,6 +45,12 @@ try {
     displayName: "品质成员",
     password: "member secure password",
   });
+  await identity.createMemberForEndToEndTest({
+    username: "app-only-member",
+    displayName: "仅应用成员",
+    password: "app only secure password",
+    appOnlyAccess: true,
+  });
 
   const client = createDatabaseClient(database);
   const admin = (
