@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.24 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.25 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashProject: '', dashStage: '', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -114,6 +114,13 @@
   ];
   const DASH_METRIC_MAP = Object.fromEntries(DASH_METRICS.map(item => [item.key, item]));
   const DASH_TAB_LABELS = { purchases: '申领台账', arrivals: '到货 & 签收', dispatch: '分发 & 领用确认' };
+  const DASH_TREND_SERIES = [
+    { key: 'purchase', label: '申领', color: '#2563eb' },
+    { key: 'receipt', label: '到货签收', color: '#0891b2' },
+    { key: 'signoff', label: '领用签收', color: '#16a34a' },
+    { key: 'dispatch', label: '下发', color: '#d97706' },
+    { key: 'backlog', label: '积压合计', color: '#dc2626', dash: true }
+  ];
 
   function dashMonths(start, end) {
     const list = [];
@@ -240,8 +247,7 @@
   }
 
   function dashboardTrend(records, filters, start, end) {
-    let months = dashMonths(start, end);
-    if (months.length <= 1) months = dashPreviousMonths(end, 6);
+    const months = dashMonths(start, end);
     return months.map(month => {
       const monthly = summarizeDashboardRecords(filterDashboardRecords(records, { ...filters, start: month, end: month }));
       monthly.totals.backlog = monthly.totals.pendingArrival + monthly.totals.pendingReceipt + monthly.totals.pendingDispatch;
@@ -249,14 +255,9 @@
     });
   }
 
-  function dashboardTrendChart(points) {
-    const series = [
-      { key: 'purchase', label: '申领', color: '#2563eb' },
-      { key: 'receipt', label: '到货签收', color: '#0891b2' },
-      { key: 'signoff', label: '领用签收', color: '#16a34a' },
-      { key: 'dispatch', label: '下发', color: '#d97706' },
-      { key: 'backlog', label: '积压合计', color: '#dc2626', dash: true }
-    ];
+  function dashboardTrendChart(points, hiddenKeys = []) {
+    const hidden = new Set(hiddenKeys);
+    const series = DASH_TREND_SERIES;
     const width = Math.max(760, points.length * 90), height = 330, left = 54, right = 24, top = 24, bottom = 54;
     const plotW = width - left - right, plotH = height - top - bottom;
     const maxValue = Math.max(1, ...points.flatMap(point => series.map(item => W.num(point[item.key]))));
@@ -270,11 +271,11 @@
     const xLabels = points.map((point, index) => `<text x="${xAt(index)}" y="${height - 18}" text-anchor="middle" class="trend-axis-label">${W.esc(point.month.slice(5))}月</text>`).join('');
     const paths = series.map(item => {
       const pointsText = points.map((point, index) => `${xAt(index)},${yAt(point[item.key])}`).join(' ');
-      const circles = points.map((point, index) => `<circle cx="${xAt(index)}" cy="${yAt(point[item.key])}" r="4" fill="${item.color}"><title>${W.esc(item.label)} ${W.esc(point.month)}：${W.num(point[item.key])} 笔</title></circle>`).join('');
-      return `<polyline points="${pointsText}" fill="none" stroke="${item.color}" stroke-width="2.5" ${item.dash ? 'stroke-dasharray="7 6"' : ''}/>${circles}`;
+      const circles = points.map((point, index) => `<circle class="trend-point-hit" data-trend-series-point="${item.key}" data-trend-month="${W.esc(point.month)}" data-trend-label="${W.esc(item.label)}" data-trend-value="${W.num(point[item.key])}" cx="${xAt(index)}" cy="${yAt(point[item.key])}" r="6" fill="${item.color}"><title>${W.esc(item.label)} ${W.esc(point.month)}：${W.num(point[item.key])} 笔</title></circle>`).join('');
+      return `<g data-trend-series="${item.key}" class="${hidden.has(item.key) ? 'trend-series-hidden' : ''}"><polyline points="${pointsText}" fill="none" stroke="${item.color}" stroke-width="2.7" ${item.dash ? 'stroke-dasharray="7 6"' : ''}/>${circles}</g>`;
     }).join('');
-    const legend = series.map(item => `<span><i style="background:${item.color}"></i>${item.label}</span>`).join('');
-    return `<div class="trend-legend">${legend}</div><div class="trend-scroll"><svg class="trend-svg" viewBox="0 0 ${width} ${height}" style="min-width:${width}px">${grid}${xLabels}${paths}</svg></div>`;
+    const legend = series.map(item => `<button type="button" class="trend-legend-item ${hidden.has(item.key) ? 'inactive' : ''}" data-trend-toggle="${item.key}" aria-pressed="${hidden.has(item.key) ? 'false' : 'true'}"><i style="background:${item.color}"></i>${item.label}</button>`).join('');
+    return `<div class="trend-legend">${legend}</div><div class="trend-scroll trend-chart-shell"><svg class="trend-svg" viewBox="0 0 ${width} ${height}" style="width:100%;min-width:${Math.max(760, points.length * 78)}px">${grid}${xLabels}${paths}</svg><div class="trend-tooltip" id="trendTooltip" role="status"></div></div>`;
   }
 
   function dashboardMetricCell(metric, value, dimension) {
@@ -304,6 +305,13 @@
     if (!FILTER.dashStart) FILTER.dashStart = W.thisMonth();
     if (!FILTER.dashEnd) FILTER.dashEnd = FILTER.dashStart;
     if (FILTER.dashEnd < FILTER.dashStart) FILTER.dashEnd = FILTER.dashStart;
+    const currentMonth = W.thisMonth();
+    if (!FILTER.dashTrendStart || !FILTER.dashTrendEnd) {
+      const defaultTrendMonths = dashPreviousMonths(currentMonth, 6);
+      FILTER.dashTrendStart = defaultTrendMonths[0];
+      FILTER.dashTrendEnd = currentMonth;
+    }
+    if (FILTER.dashTrendEnd < FILTER.dashTrendStart) FILTER.dashTrendEnd = FILTER.dashTrendStart;
     const allRecords = dashboardRecords();
     const allPurchases = W.list('purchases');
     const units = [...new Set(allPurchases.map(dashUnitOf))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
@@ -319,7 +327,15 @@
     };
     const filteredRecords = filterDashboardRecords(allRecords, filters);
     const { totals, byDimension } = summarizeDashboardRecords(filteredRecords);
-    const trend = dashboardTrend(allRecords, { dimensions: filters.dimensions, project: filters.project, stage: filters.stage }, filters.start, filters.end);
+    const trend = dashboardTrend(allRecords, { dimensions: filters.dimensions, project: filters.project, stage: filters.stage }, FILTER.dashTrendStart, FILTER.dashTrendEnd);
+    const last3 = dashPreviousMonths(currentMonth, 3);
+    const last6 = dashPreviousMonths(currentMonth, 6);
+    const yearStart = `${currentMonth.slice(0, 4)}-01`;
+    const quickActive = kind => kind === '3'
+      ? FILTER.dashTrendStart === last3[0] && FILTER.dashTrendEnd === currentMonth
+      : kind === '6'
+        ? FILTER.dashTrendStart === last6[0] && FILTER.dashTrendEnd === currentMonth
+        : FILTER.dashTrendStart === yearStart && FILTER.dashTrendEnd === currentMonth;
     const dimensionOptions = [
       `<optgroup label="课级单位">${units.map(unit => `<option value="${W.esc(unit)}" ${FILTER.dashDims.includes(unit) ? 'selected' : ''}>${W.esc(unit)}</option>`).join('')}</optgroup>`,
       `<optgroup label="分发区域">${regions.map(region => `<option value="${W.esc(region)}" ${FILTER.dashDims.includes(region) ? 'selected' : ''}>${W.esc(region)}</option>`).join('')}</optgroup>`
@@ -349,7 +365,18 @@
       <div class="card"><h3>📍 按区域汇总 <span class="sp muted">点击整行或任一数字下钻，明细可返回看板</span></h3>
         <div class="twrap" style="max-height:520px"><table class="dash-region-table"><thead><tr><th>区域 / 课级单位</th>${DASH_METRICS.map(metric => `<th>${metric.label}</th>`).join('')}</tr></thead><tbody>${regionRows}${totalRow}</tbody></table></div>
       </div>
-      <div class="card"><h3>📈 月度趋势 <span class="sp muted">${trend.length > 1 ? `${trend[0].month} 至 ${trend[trend.length - 1].month}` : ''}</span></h3>${dashboardTrendChart(trend)}</div>`;
+      <div class="card trend-card"><h3>📈 月度趋势 <span class="sp muted">${trend.length ? `${trend[0].month} 至 ${trend[trend.length - 1].month}` : '暂无月份'}</span></h3>
+        ${dashboardTrendChart(trend, FILTER.dashSeriesHidden)}
+        <div class="trend-filter-bar">
+          <label>开始月份<input type="month" id="trendStart" value="${W.esc(FILTER.dashTrendStart)}"></label>
+          <label>结束月份<input type="month" id="trendEnd" value="${W.esc(FILTER.dashTrendEnd)}"></label>
+          <button class="btn pri sm" id="trendApply">应用月份</button>
+          <span class="trend-quick-label">快捷范围</span>
+          <button class="btn sm trend-quick ${quickActive('3') ? 'active' : ''}" data-trend-quick="3">近3个月</button>
+          <button class="btn sm trend-quick ${quickActive('6') ? 'active' : ''}" data-trend-quick="6">近6个月</button>
+          <button class="btn sm trend-quick ${quickActive('year') ? 'active' : ''}" data-trend-quick="year">本年</button>
+        </div>
+      </div>`;
     $('#dashApply').onclick = () => {
       let start = $('#dashStart').value || W.thisMonth(), end = $('#dashEnd').value || start;
       if (end < start) [start, end] = [end, start];
@@ -361,13 +388,57 @@
     };
     $('#dashAllDims').onclick = () => { FILTER.dashDims = []; W.renderAll(); };
     $('#dashCurrent').onclick = () => { FILTER.dashStart = W.thisMonth(); FILTER.dashEnd = W.thisMonth(); W.renderAll(); };
+    $('#trendApply').onclick = () => {
+      let start = $('#trendStart').value || currentMonth, end = $('#trendEnd').value || start;
+      if (end < start) [start, end] = [end, start];
+      FILTER.dashTrendStart = start; FILTER.dashTrendEnd = end;
+      W.renderAll();
+    };
+    pane.querySelectorAll('[data-trend-quick]').forEach(button => button.onclick = () => {
+      const kind = button.dataset.trendQuick;
+      const months = kind === 'year' ? dashMonths(yearStart, currentMonth) : dashPreviousMonths(currentMonth, kind === '3' ? 3 : 6);
+      FILTER.dashTrendStart = months[0];
+      FILTER.dashTrendEnd = months[months.length - 1];
+      W.renderAll();
+    });
     $('#dashExport').onclick = exportMonth;
+    pane.querySelectorAll('[data-trend-toggle]').forEach(button => button.onclick = () => {
+      const key = button.dataset.trendToggle;
+      const hidden = new Set(FILTER.dashSeriesHidden);
+      if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
+      FILTER.dashSeriesHidden = [...hidden];
+      const group = pane.querySelector(`[data-trend-series="${key}"]`);
+      if (group) group.classList.toggle('trend-series-hidden', hidden.has(key));
+      button.classList.toggle('inactive', hidden.has(key));
+      button.setAttribute('aria-pressed', hidden.has(key) ? 'false' : 'true');
+    });
+    bindTrendTooltip(pane);
     pane.querySelectorAll('.dash-kpi[data-dash-metric]').forEach(button => button.onclick = () => openDashboardDrill(button.dataset.dashMetric, '', filteredRecords));
     pane.querySelectorAll('.dash-number[data-dash-metric]').forEach(button => button.onclick = event => {
       event.stopPropagation();
       openDashboardDrill(button.dataset.dashMetric, button.dataset.dashDimension, filteredRecords);
     });
     pane.querySelectorAll('.dash-region-row[data-dash-row]').forEach(row => row.onclick = () => openDashboardDrill('all', row.dataset.dashRow, filteredRecords));
+  }
+
+  function bindTrendTooltip(root) {
+    const shell = root.querySelector('.trend-chart-shell');
+    const tooltip = root.querySelector('#trendTooltip');
+    if (!shell || !tooltip) return;
+    root.querySelectorAll('.trend-point-hit').forEach(point => {
+      const show = event => {
+        tooltip.textContent = `${point.dataset.trendMonth} · ${point.dataset.trendLabel}：${point.dataset.trendValue} 笔`;
+        const rect = shell.getBoundingClientRect();
+        const left = Math.max(8, Math.min(rect.width - 210, event.clientX - rect.left + 12));
+        const top = Math.max(8, Math.min(rect.height - 54, event.clientY - rect.top + 12));
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+        tooltip.classList.add('show');
+      };
+      point.addEventListener('mouseenter', show);
+      point.addEventListener('mousemove', show);
+      point.addEventListener('mouseleave', () => tooltip.classList.remove('show'));
+    });
   }
 
   function sourceDetailRecords(source, metric, month) {
@@ -445,10 +516,12 @@
     const allRecords = dashboardRecords();
     const records = filterDashboardRecords(allRecords, filters);
     const { totals, byDimension } = summarizeDashboardRecords(records);
-    const trend = dashboardTrend(allRecords, { dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage }, start, end);
+    const trendStart = FILTER.dashTrendStart || start;
+    const trendEnd = FILTER.dashTrendEnd || end;
+    const trend = dashboardTrend(allRecords, { dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage }, trendStart, trendEnd);
     const metricHeaders = DASH_METRICS.map(metric => metric.label);
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.24 · 区域月度统计看板'],
+      ['物资申领与消耗追溯 V1.2.25 · 区域月度统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
       ['项目', FILTER.dashProject || '全部'], ['项目阶段', FILTER.dashStage || '全部'],
@@ -461,7 +534,7 @@
         return [dimension, ...DASH_METRICS.map(metric => row[metric.key])];
       }),
       ['合计', ...DASH_METRICS.map(metric => totals[metric.key])],
-      [], ['月度趋势'], ['月份', ...metricHeaders, '积压合计'],
+      [], ['月度趋势', `${trendStart} 至 ${trendEnd}`], ['月份', ...metricHeaders, '积压合计'],
       ...trend.map(point => [point.month, ...DASH_METRICS.map(metric => point[metric.key]), point.backlog])
     ];
     const detailRows = [
@@ -2122,7 +2195,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.24服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.25服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

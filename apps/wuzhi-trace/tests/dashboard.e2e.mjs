@@ -67,7 +67,9 @@ try {
     W.upsert('arrivals', { id: 'a-oct-pending-dispatch', pid: 'p-oct-pending-dispatch', mid: 'm-p-oct-pending-dispatch', arrQty: 10, arrDate: `${previous2}-08` }, '待下发货到货');
     W.upsert('receipts', { id: 'r-oct-pending-dispatch', aid: 'a-oct-pending-dispatch', recvQty: 10, recvBy: '文员', recvAt: `${previous2}-09 10:00:00` }, '待下发货签收');
     W.renderAll();
-    return { current, previous, previous2 };
+    const last3 = [previous2, previous, current];
+    const last6 = Array.from({ length: 6 }, (_, index) => shift(current, index - 5));
+    return { current, previous, previous2, last3, last6 };
   });
 
   await page.waitForFunction(() => document.querySelector('.dash-kpi[data-dash-metric="purchase"]'));
@@ -119,6 +121,40 @@ try {
   assert.equal(trend.reduce((sum, point) => sum + point.dispatch, 0), 1);
   assert.equal(trend.at(-1).backlog, 2);
 
+  await page.locator('#trendStart').fill(months.previous2);
+  await page.locator('#trendEnd').fill(months.previous);
+  await page.locator('#trendApply').click();
+  await page.waitForFunction(({ start, end }) => document.querySelector('#trendStart')?.value === start && document.querySelector('#trendEnd')?.value === end, { start: months.previous2, end: months.previous });
+  assert.equal(await page.locator('[data-trend-series="purchase"] .trend-point-hit').count(), 2);
+  await page.locator('[data-trend-quick="3"]').click();
+  await page.waitForFunction(({ start, end }) => document.querySelector('#trendStart')?.value === start && document.querySelector('#trendEnd')?.value === end, { start: months.last3[0], end: months.current });
+  assert.equal(await page.locator('[data-trend-quick="3"]').evaluate(element => element.classList.contains('active')), true);
+  await page.locator('[data-trend-quick="6"]').click();
+  await page.waitForFunction(({ start, end }) => document.querySelector('#trendStart')?.value === start && document.querySelector('#trendEnd')?.value === end, { start: months.last6[0], end: months.current });
+  assert.equal(await page.locator('[data-trend-quick="6"]').evaluate(element => element.classList.contains('active')), true);
+
+  const purchaseLegend = page.locator('[data-trend-toggle="purchase"]');
+  await purchaseLegend.click();
+  assert.equal(await purchaseLegend.evaluate(element => element.classList.contains('inactive')), true);
+  assert.equal(await page.locator('[data-trend-series="purchase"]').evaluate(element => element.classList.contains('trend-series-hidden')), true);
+  await purchaseLegend.click();
+  assert.equal(await page.locator('[data-trend-series="purchase"]').evaluate(element => element.classList.contains('trend-series-hidden')), false);
+  await page.locator('[data-trend-toggle="receipt"]').click();
+  await page.locator('[data-trend-toggle="signoff"]').click();
+  assert.equal(await page.locator('[data-trend-series="receipt"]').evaluate(element => element.classList.contains('trend-series-hidden')), true);
+  assert.equal(await page.locator('[data-trend-series="signoff"]').evaluate(element => element.classList.contains('trend-series-hidden')), true);
+  await page.locator('[data-trend-toggle="receipt"]').click();
+  await page.locator('[data-trend-toggle="signoff"]').click();
+
+  const chartWidth = await page.locator('.trend-svg').evaluate(element => element.getBoundingClientRect().width);
+  assert.ok(chartWidth > 1200);
+  await page.locator('[data-trend-toggle="backlog"]').click();
+  const hoverPoint = page.locator('[data-trend-series="purchase"] .trend-point-hit').last();
+  await hoverPoint.hover();
+  await page.waitForFunction(() => document.querySelector('#trendTooltip')?.classList.contains('show'));
+  assert.match(await page.locator('#trendTooltip').textContent(), /申领：\d+ 笔/);
+  await page.locator('[data-trend-toggle="backlog"]').click();
+
   await page.locator('#dashDims').selectOption('MP IPQC');
   await page.locator('#dashApply').click();
   await page.waitForFunction(() => document.querySelector('.dash-kpi[data-dash-metric="signoff"] .v')?.textContent === '1');
@@ -137,6 +173,8 @@ try {
   assert.equal(await cardValue('signoff'), 1);
   assert.equal(await cardValue('dispatch'), 1);
   assert.equal(await cardValue('pendingDispatch'), 0);
+  const purchasePointValues = await page.locator('[data-trend-series="purchase"] .trend-point-hit').evaluateAll(points => points.map(point => Number(point.dataset.trendValue)));
+  assert.deepEqual(purchasePointValues, [0, 0, 0, 0, 1, 2]);
   if (process.env.DASHBOARD_SHOT_DIR) {
     await mkdir(process.env.DASHBOARD_SHOT_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.DASHBOARD_SHOT_DIR, 'dashboard.png'), fullPage: true });
