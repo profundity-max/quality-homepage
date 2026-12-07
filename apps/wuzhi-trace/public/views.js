@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.23 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.24 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashProject: '', dashStage: '', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -103,69 +103,273 @@
   }
 
   /* ================= 仪表盘 ================= */
+  const DASH_METRICS = [
+    { key: 'purchase', label: '申领笔数', short: '申领', tab: 'purchases', color: '#2563eb', cls: 'blue' },
+    { key: 'receipt', label: '到货签收笔数', short: '到货签收', tab: 'arrivals', color: '#0891b2', cls: 'cyan' },
+    { key: 'signoff', label: '领用签收笔数', short: '领用签收', tab: 'dispatch', color: '#16a34a', cls: 'green' },
+    { key: 'dispatch', label: '下发笔数', short: '下发', tab: 'dispatch', color: '#d97706', cls: 'orange' },
+    { key: 'pendingArrival', label: '待到货', short: '待到货', tab: 'arrivals', color: '#dc2626', cls: 'red' },
+    { key: 'pendingReceipt', label: '待签收', short: '待签收', tab: 'arrivals', color: '#dc2626', cls: 'red' },
+    { key: 'pendingDispatch', label: '待下发', short: '待下发', tab: 'dispatch', color: '#dc2626', cls: 'red' }
+  ];
+  const DASH_METRIC_MAP = Object.fromEntries(DASH_METRICS.map(item => [item.key, item]));
+  const DASH_TAB_LABELS = { purchases: '申领台账', arrivals: '到货 & 签收', dispatch: '分发 & 领用确认' };
+
+  function dashMonths(start, end) {
+    const list = [];
+    let y = Number(String(start).slice(0, 4)), m = Number(String(start).slice(5, 7));
+    const endY = Number(String(end).slice(0, 4)), endM = Number(String(end).slice(5, 7));
+    if (!y || !m || !endY || !endM) return [];
+    while (y < endY || (y === endY && m <= endM)) {
+      list.push(`${y}-${String(m).padStart(2, '0')}`);
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+      if (list.length > 60) break;
+    }
+    return list;
+  }
+
+  function dashPreviousMonths(end, count) {
+    const list = [];
+    let y = Number(String(end).slice(0, 4)), m = Number(String(end).slice(5, 7));
+    for (let i = 0; i < count; i += 1) {
+      list.unshift(`${y}-${String(m).padStart(2, '0')}`);
+      m -= 1;
+      if (m < 1) { m = 12; y -= 1; }
+    }
+    return list;
+  }
+
+  function dashUnitOf(purchase) {
+    return String(purchase && purchase.oaRequestUnit || '').trim() || '未填写课级单位';
+  }
+
+  function dashRegionOf(dispatch) {
+    const region = String(dispatch && dispatch.region || '').trim();
+    return region ? (W.REGION_LABEL[region] || region) : '未填写分发区域';
+  }
+
+  function dashboardRecords() {
+    const records = [];
+    const purchases = new Map(W.list('purchases').map(item => [item.id, item]));
+    const arrivals = new Map(W.list('arrivals').map(item => [item.id, item]));
+    const baseRecord = (purchase, extra) => ({
+      purchaseId: purchase ? purchase.id : '',
+      material: W.get('materials', purchase && purchase.mid)?.name || '（已删物料）',
+      project: String(purchase && purchase.project || '—'),
+      projectStage: String(purchase && purchase.projectStage || '—'),
+      ref: purchase ? String(purchase.id).slice(-8) : '—',
+      ...extra
+    });
+    for (const purchase of purchases.values()) {
+      const unit = dashUnitOf(purchase);
+      const arrived = W.arrivalsOf(purchase.id).reduce((sum, arrival) => sum + W.num(arrival.arrQty), 0);
+      records.push(baseRecord(purchase, {
+        metric: 'purchase', date: purchase.date, dimension: unit, type: '申领', status: W.purchaseApprovalStatus(purchase),
+        by: purchase.by || '—', detailId: purchase.id, targetTab: 'purchases'
+      }));
+      if (W.purchaseApprovalStatus(purchase) === W.APPROVAL_APPROVED && arrived < W.num(purchase.qty)) {
+        records.push(baseRecord(purchase, {
+          metric: 'pendingArrival', date: purchase.approvedAt || purchase.date, dimension: unit, type: '待到货', status: '已核准待到货',
+          by: purchase.approvedBy || purchase.approverName || '—', detailId: purchase.id, targetTab: 'arrivals'
+        }));
+      }
+    }
+    for (const arrival of arrivals.values()) {
+      const purchase = purchases.get(arrival.pid);
+      if (!purchase) continue;
+      const unit = dashUnitOf(purchase);
+      const receipt = W.receiptOf(arrival.id);
+      if (receipt) {
+        records.push(baseRecord(purchase, {
+          metric: 'receipt', date: receipt.recvAt || arrival.arrDate, dimension: unit, type: '到货签收', status: '已签收',
+          by: receipt.recvBy || '—', detailId: receipt.id, targetTab: 'arrivals'
+        }));
+        const available = Math.max(0, W.num(receipt.recvQty) - W.dispatchedOf(arrival.id));
+        if (available > 0) {
+          records.push(baseRecord(purchase, {
+            metric: 'pendingDispatch', date: receipt.recvAt || arrival.arrDate, dimension: unit, type: '待下发', status: '已签收待下发',
+            by: receipt.recvBy || '—', detailId: arrival.id, targetTab: 'dispatch'
+          }));
+        }
+      } else {
+        records.push(baseRecord(purchase, {
+          metric: 'pendingReceipt', date: arrival.arrDate, dimension: unit, type: '待签收', status: '已到货待签收',
+          by: arrival.by || '—', detailId: arrival.id, targetTab: 'arrivals'
+        }));
+      }
+    }
+    for (const dispatch of W.list('dispatches')) {
+      const arrival = arrivals.get(dispatch.aid);
+      const purchase = arrival ? purchases.get(arrival.pid) : null;
+      const base = baseRecord(purchase, {
+        dimension: dashRegionOf(dispatch), by: dispatch.byWho || '—', dispatchId: dispatch.id,
+        claimant: dispatch.claimantName || '—', subordinateLeader: dispatch.subordinateLeaderName || dispatch.dept || '—'
+      });
+      records.push({ ...base, metric: 'dispatch', date: dispatch.at, type: '下发', status: '已下发', detailId: dispatch.id, targetTab: 'dispatch' });
+      const signoff = W.signoffOf(dispatch.id);
+      if (signoff) {
+        records.push({ ...base, metric: 'signoff', date: signoff.sigAt, type: '领用签收', status: '已确认', by: signoff.signer || '—', detailId: signoff.id, targetTab: 'dispatch' });
+      }
+    }
+    return records;
+  }
+
+  function filterDashboardRecords(records, filters) {
+    const dims = new Set(filters.dimensions || []);
+    return records.filter(record => {
+      if (W.monthOf(record.date) < filters.start || W.monthOf(record.date) > filters.end) return false;
+      if (dims.size && !dims.has(record.dimension)) return false;
+      if (filters.project && record.project !== filters.project) return false;
+      if (filters.stage && record.projectStage !== filters.stage) return false;
+      return true;
+    });
+  }
+
+  function summarizeDashboardRecords(records) {
+    const totals = Object.fromEntries(DASH_METRICS.map(metric => [metric.key, 0]));
+    const byDimension = new Map();
+    for (const record of records) {
+      totals[record.metric] += 1;
+      if (!byDimension.has(record.dimension)) {
+        byDimension.set(record.dimension, Object.fromEntries(DASH_METRICS.map(metric => [metric.key, 0])));
+      }
+      byDimension.get(record.dimension)[record.metric] += 1;
+    }
+    return { totals, byDimension };
+  }
+
+  function dashboardTrend(records, filters, start, end) {
+    let months = dashMonths(start, end);
+    if (months.length <= 1) months = dashPreviousMonths(end, 6);
+    return months.map(month => {
+      const monthly = summarizeDashboardRecords(filterDashboardRecords(records, { ...filters, start: month, end: month }));
+      monthly.totals.backlog = monthly.totals.pendingArrival + monthly.totals.pendingReceipt + monthly.totals.pendingDispatch;
+      return { month, ...monthly.totals };
+    });
+  }
+
+  function dashboardTrendChart(points) {
+    const series = [
+      { key: 'purchase', label: '申领', color: '#2563eb' },
+      { key: 'receipt', label: '到货签收', color: '#0891b2' },
+      { key: 'signoff', label: '领用签收', color: '#16a34a' },
+      { key: 'dispatch', label: '下发', color: '#d97706' },
+      { key: 'backlog', label: '积压合计', color: '#dc2626', dash: true }
+    ];
+    const width = Math.max(760, points.length * 90), height = 330, left = 54, right = 24, top = 24, bottom = 54;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const maxValue = Math.max(1, ...points.flatMap(point => series.map(item => W.num(point[item.key]))));
+    const xAt = index => points.length <= 1 ? left + plotW / 2 : left + index * plotW / (points.length - 1);
+    const yAt = value => top + plotH - (W.num(value) / maxValue) * plotH;
+    const tickValues = maxValue <= 5
+      ? Array.from({ length: maxValue + 1 }, (_, index) => maxValue - index)
+      : Array.from({ length: 5 }, (_, index) => maxValue - Math.ceil(maxValue / 4) * index).filter(value => value >= 0);
+    const ticks = [...new Set(tickValues)].map(value => ({ value, y: top + plotH - (value / maxValue) * plotH }));
+    const grid = ticks.map(tick => `<line x1="${left}" y1="${tick.y}" x2="${width - right}" y2="${tick.y}" stroke="#e5e7eb"/><text x="${left - 10}" y="${tick.y + 4}" text-anchor="end" class="trend-axis-label">${tick.value}</text>`).join('');
+    const xLabels = points.map((point, index) => `<text x="${xAt(index)}" y="${height - 18}" text-anchor="middle" class="trend-axis-label">${W.esc(point.month.slice(5))}月</text>`).join('');
+    const paths = series.map(item => {
+      const pointsText = points.map((point, index) => `${xAt(index)},${yAt(point[item.key])}`).join(' ');
+      const circles = points.map((point, index) => `<circle cx="${xAt(index)}" cy="${yAt(point[item.key])}" r="4" fill="${item.color}"><title>${W.esc(item.label)} ${W.esc(point.month)}：${W.num(point[item.key])} 笔</title></circle>`).join('');
+      return `<polyline points="${pointsText}" fill="none" stroke="${item.color}" stroke-width="2.5" ${item.dash ? 'stroke-dasharray="7 6"' : ''}/>${circles}`;
+    }).join('');
+    const legend = series.map(item => `<span><i style="background:${item.color}"></i>${item.label}</span>`).join('');
+    return `<div class="trend-legend">${legend}</div><div class="trend-scroll"><svg class="trend-svg" viewBox="0 0 ${width} ${height}" style="min-width:${width}px">${grid}${xLabels}${paths}</svg></div>`;
+  }
+
+  function dashboardMetricCell(metric, value, dimension) {
+    return `<button class="dash-number ${value ? '' : 'zero'}" data-dash-metric="${metric}" data-dash-dimension="${W.esc(dimension)}">${value}</button>`;
+  }
+
+  function openDashboardDrill(metric, dimension, records) {
+    const metricMeta = metric === 'all' ? null : DASH_METRIC_MAP[metric];
+    const filtered = records
+      .filter(record => (metric === 'all' || record.metric === metric) && (!dimension || record.dimension === dimension))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const titleParts = [dimension || '全部区域', metricMeta ? metricMeta.label : '全部环节'];
+    const rows = filtered.map(record => `<tr><td>${W.esc(record.date || '—')}</td><td>${W.esc(record.type)}</td><td>${W.esc(record.material)}</td><td>${W.esc(record.dimension)}</td><td>${W.esc(record.project)}</td><td>${W.esc(record.projectStage)}</td><td>${W.esc(record.by || '—')}</td><td>${W.esc(record.status || '—')}</td><td>#${W.esc(record.ref || '—')}</td></tr>`).join('');
+    const tabs = [...new Set(filtered.map(record => record.targetTab).filter(Boolean))];
+    const actions = `<button class="btn" onclick="closeModal()">返回看板</button>${tabs.map(tab => `<button class="btn pri" data-dash-goto="${tab}">前往${DASH_TAB_LABELS[tab] || '明细页'}</button>`).join('')}`;
+    openModal(modalShell(`🔎 ${titleParts.join(' · ')}（${filtered.length} 笔）`, `
+      <p class="muted">当前明细按统计口径展示，不包含数量与金额；关闭后返回原看板筛选状态。</p>
+      <div class="twrap" style="max-height:520px"><table><thead><tr><th>日期</th><th>环节</th><th>物料</th><th>区域 / 课级单位</th><th>项目</th><th>项目阶段</th><th>经办人</th><th>状态</th><th>关联单据</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="empty">当前条件下没有匹配单据</td></tr>'}</tbody></table></div>
+    `, actions), '1200px');
+    document.querySelectorAll('#modalBox [data-dash-goto]').forEach(button => {
+      button.onclick = () => { const tab = button.dataset.dashGoto; closeModal(); switchTab(tab); };
+    });
+  }
+
   function renderDashboard() {
     const pane = $('#pane-dashboard');
-    const selectedMonth = FILTER.dash === 'all' ? W.thisMonth() : FILTER.dash;
-    const s = W.monthSummary(selectedMonth);
-    const kpi = (l, v, sub, cls) => `<div class="kpi ${cls || ''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub || ''}</div></div>`;
-    const pend = W.pendingDocs();
-    const myPendingReview = pend['待审核'].filter(W.canReviewPurchase);
-    const myPendingApproval = pend['待核准'].filter(W.canApprovePurchase);
-    const maxDisp = Math.max(1, ...W.REGIONS.map(r => s.dispatchByRegion[r] || 0));
-    const sourceTotal = key => Object.values(s.sources).reduce((sum, item) => sum + W.num(item[key]), 0);
-    const sourceRow = (source, metric, label, value, sub, total) => {
-      const width = total > 0 ? Math.max(0, Math.min(100, value / total * 100)) : 0;
-      return `<div class="source-row"><span class="source-label">${label}</span><span class="source-track"><span class="source-fill" style="width:${width}%"></span></span><span class="source-value"><button class="source-link" data-source-detail="${source}" data-source-metric="${metric}">${W.fmtQty(value)}</button><span class="source-meta">${sub}</span></span></div>`;
+    if (!FILTER.dashStart) FILTER.dashStart = W.thisMonth();
+    if (!FILTER.dashEnd) FILTER.dashEnd = FILTER.dashStart;
+    if (FILTER.dashEnd < FILTER.dashStart) FILTER.dashEnd = FILTER.dashStart;
+    const allRecords = dashboardRecords();
+    const allPurchases = W.list('purchases');
+    const units = [...new Set(allPurchases.map(dashUnitOf))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const regions = W.REGIONS.map(region => W.REGION_LABEL[region] || region);
+    const projects = [...new Set(allPurchases.map(item => String(item.project || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const stages = [...new Set(allPurchases.map(item => String(item.projectStage || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const filters = {
+      start: FILTER.dashStart,
+      end: FILTER.dashEnd,
+      dimensions: FILTER.dashDims,
+      project: FILTER.dashProject,
+      stage: FILTER.dashStage
     };
-    const sourceCard = source => {
-      const d = s.sources[source];
-      return `<section class="source-card"><h4>${source}<span class="source-subtitle">分类取自申领单，到货 / 签收自动归入</span></h4><div class="source-body">
-        ${sourceRow(source, 'purchase', '本月申领', d.purchaseQty, d.purchaseCount + ' 单', s.purchaseQty)}
-        ${sourceRow(source, 'arrival', '本月到货', d.arriveQty, d.arriveCount + ' 批', s.arriveQty)}
-        ${sourceRow(source, 'receipt', '文员实收', d.recvQty, d.recvCount + ' 次', s.recvQty)}
-        ${sourceRow(source, 'pendingReview', '待审核', d.pendingReview, '待一级审核', sourceTotal('pendingReview'))}
-        ${sourceRow(source, 'pendingApproval', '待核准', d.pendingApproval, '待最终核准', sourceTotal('pendingApproval'))}
-      </div></section>`;
-    };
-    const stockRows = s.stocks.map(x => {
-      const cls = x.alert === 'red' ? 'bad' : x.alert === 'yellow' ? 'warn' : '';
-      const daysTxt = x.days == null ? '—' : x.days + ' 天';
-      const alertTag = x.alert === 'red' ? '<span class="tag red">低于安全库存</span>' : x.alert === 'yellow' ? '<span class="tag yellow">接近安全库存</span>' : '';
-      return `<tr><td>${W.esc(x.name)}</td><td>${W.esc(x.spec)}</td><td>${W.esc(x.unit)}</td><td>${W.fmtQty(x.recvTotal)}</td><td>${W.fmtQty(x.usedTotal)}</td><td class="${cls}"><b>${W.fmtQty(x.remain)}</b> ${alertTag}</td><td>${daysTxt}${x.rate ? `<span class="muted">（日均 ${W.fmtQty(x.rate)}${x.sample ? '·样本少' : ''}）</span>` : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="7" class="empty">暂无物料，请先在「物料档案」建立档案</td></tr>`;
+    const filteredRecords = filterDashboardRecords(allRecords, filters);
+    const { totals, byDimension } = summarizeDashboardRecords(filteredRecords);
+    const trend = dashboardTrend(allRecords, { dimensions: filters.dimensions, project: filters.project, stage: filters.stage }, filters.start, filters.end);
+    const dimensionOptions = [
+      `<optgroup label="课级单位">${units.map(unit => `<option value="${W.esc(unit)}" ${FILTER.dashDims.includes(unit) ? 'selected' : ''}>${W.esc(unit)}</option>`).join('')}</optgroup>`,
+      `<optgroup label="分发区域">${regions.map(region => `<option value="${W.esc(region)}" ${FILTER.dashDims.includes(region) ? 'selected' : ''}>${W.esc(region)}</option>`).join('')}</optgroup>`
+    ].join('');
+    const tableDimensions = [...new Set([...regions, ...byDimension.keys(), ...units])];
+    const regionRows = tableDimensions.map(dimension => {
+      const row = byDimension.get(dimension) || Object.fromEntries(DASH_METRICS.map(metric => [metric.key, 0]));
+      return `<tr class="dash-region-row" data-dash-row="${W.esc(dimension)}"><td><b>${W.esc(dimension)}</b></td>${DASH_METRICS.map(metric => `<td>${dashboardMetricCell(metric.key, row[metric.key], dimension)}</td>`).join('')}</tr>`;
+    }).join('');
+    const totalRow = `<tr class="dash-total-row"><td><b>合计</b></td>${DASH_METRICS.map(metric => `<td>${dashboardMetricCell(metric.key, totals[metric.key], '')}</td>`).join('')}</tr>`;
+    const cards = DASH_METRICS.map(metric => `<button class="dash-kpi ${metric.cls}" data-dash-metric="${metric.key}"><span class="l">${metric.label}</span><span class="v">${totals[metric.key]}</span><span class="s">点击查看具体单据</span></button>`).join('');
     pane.innerHTML = `
-      ${W.SYNC.authMode === 'qnexus' && !W.isMemberMatched() ? `<div class="card"><div class="note err"><b>未匹配成员名单，请联系管理员</b><br>当前品集账号可以查看数据，但不能提交申领、审批或领用签字。请联系管理员 ${W.esc(W.systemAdminLabel())} 补建成员档案并配置审批路由。</div></div>` : ''}
-      <div class="card"><h3>📊 月度汇总
-        <span class="sp"><input type="month" id="dashMonth" value="${selectedMonth}"></span>
-        <span><button class="btn sm" id="dashExport">导出 Excel</button></span>
-      </h3>
-      <div class="kpis">
-        ${kpi('本月申领总量', W.fmtQty(s.purchaseQty), s.purchaseCount + ' 单')}
-        ${kpi('本月实际到货总量', W.fmtQty(s.arriveQty), s.arriveCount + ' 批')}
-        ${kpi('实收总量', W.fmtQty(s.recvQty), s.recvCount + ' 次签收')}
-        ${kpi('我的待审核', myPendingReview.length, '自动路由给当前审核人', myPendingReview.length > 0 ? 'warn' : '')}
-        ${kpi('我的待核准', myPendingApproval.length, '自动路由给当前核准人', myPendingApproval.length > 0 ? 'warn' : '')}
-        ${kpi('待签字领用单据', s.pendingSignoffs, '待领用确认', s.pendingSignoffs > 0 ? 'warn' : '')}
-        ${W.REGIONS.map(r => kpi('分发至 ' + W.REGION_LABEL[r], W.fmtQty(s.dispatchByRegion[r] || 0), '本月分发')).join('')}
+      ${W.SYNC.authMode === 'qnexus' && !W.isMemberMatched() ? `<div class="card"><div class="note err"><b>未匹配成员名单，请联系管理员</b><br>当前品集账号可以查看统计，但不能提交申领、审批或领用签字。请联系管理员 ${W.esc(W.systemAdminLabel())} 补建成员档案并配置审批路由。</div></div>` : ''}
+      <div class="card dash-board">
+        <h3>📊 申领消耗统计看板 <span class="sp"><button class="btn sm" id="dashExport">导出 Excel</button></span></h3>
+        <div class="dash-filter-grid">
+          <label>开始月份<input type="month" id="dashStart" value="${W.esc(filters.start)}"></label>
+          <label>结束月份<input type="month" id="dashEnd" value="${W.esc(filters.end)}"></label>
+          <label class="dash-dimension-filter">区域 / 课级单位<select id="dashDims" multiple size="5">${dimensionOptions}</select></label>
+          <label>项目<select id="dashProject"><option value="">全部项目</option>${projects.map(project => `<option value="${W.esc(project)}" ${filters.project === project ? 'selected' : ''}>${W.esc(project)}</option>`).join('')}</select></label>
+          <label>项目阶段<select id="dashStage"><option value="">全部阶段</option>${stages.map(stage => `<option value="${W.esc(stage)}" ${filters.stage === stage ? 'selected' : ''}>${W.esc(stage)}</option>`).join('')}</select></label>
+          <div class="dash-filter-actions"><button class="btn pri sm" id="dashApply">应用筛选</button><button class="btn sm" id="dashAllDims">全部区域</button><button class="btn sm" id="dashCurrent">本月</button></div>
+        </div>
+        <p class="muted">区域筛选中，申领/到货按课级单位归类，下发/领用按分发区域归类；按住 Ctrl / Cmd 可多选。只统计笔数，不统计数量与金额。</p>
       </div>
-      <div class="source-grid">${sourceCard('OA请购')}${sourceCard('行政请购')}</div>
-      <p class="source-note">OA请购 + 行政请购 + 其他来源 = 全量合计；请购来源为“其他”或旧数据不进入上方两个卡片，但仍计入顶部核心指标。</p>
-    </div>
-    <div class="card"><h3>📈 各区域分发对比</h3>
-        <div class="bar">${W.REGIONS.map(r => `<div class="col"><b>${W.fmtQty(s.dispatchByRegion[r] || 0)}</b><div class="b" style="height:${Math.round((s.dispatchByRegion[r] || 0) / maxDisp * 90) + 4}px"></div><div class="n">${W.REGION_LABEL[r]}</div></div>`).join('')}</div>
-      </div></div>
-      <div class="card"><h3>📦 各物料库存与可用周期 <span class="sp muted">剩余 = 实收 − 已领用 · 消耗口径：近 30 天日均</span></h3>
-        <div class="twrap"><table><thead><tr><th>物料</th><th>规格</th><th>单位</th><th>实收累计</th><th>已领用累计</th><th>剩余库存</th><th>预估可用</th></tr></thead><tbody>${stockRows}</tbody></table></div>
+      <div class="dash-kpis">${cards}</div>
+      <div class="card"><h3>📍 按区域汇总 <span class="sp muted">点击整行或任一数字下钻，明细可返回看板</span></h3>
+        <div class="twrap" style="max-height:520px"><table class="dash-region-table"><thead><tr><th>区域 / 课级单位</th>${DASH_METRICS.map(metric => `<th>${metric.label}</th>`).join('')}</tr></thead><tbody>${regionRows}${totalRow}</tbody></table></div>
       </div>
-      <div class="card"><h3>⏳ 待办单据
-        <span class="sp"><button class="btn sm" id="dashDetail">${FILTER.qType === 'pend' ? '隐藏明细' : '查看明细'}</button></span></h3>
-        ${FILTER.qType === 'pend' ? renderPendingTable() : '<p class="muted">待到货 / 待签收 / 待领用确认的单据会显示在这里。</p>'}
-      </div>`;
-    $('#dashMonth').onchange = e => { FILTER.dash = e.target.value || W.thisMonth(); W.renderAll(); };
+      <div class="card"><h3>📈 月度趋势 <span class="sp muted">${trend.length > 1 ? `${trend[0].month} 至 ${trend[trend.length - 1].month}` : ''}</span></h3>${dashboardTrendChart(trend)}</div>`;
+    $('#dashApply').onclick = () => {
+      let start = $('#dashStart').value || W.thisMonth(), end = $('#dashEnd').value || start;
+      if (end < start) [start, end] = [end, start];
+      FILTER.dashStart = start; FILTER.dashEnd = end;
+      FILTER.dashDims = [...$('#dashDims').selectedOptions].map(option => option.value);
+      FILTER.dashProject = $('#dashProject').value;
+      FILTER.dashStage = $('#dashStage').value;
+      W.renderAll();
+    };
+    $('#dashAllDims').onclick = () => { FILTER.dashDims = []; W.renderAll(); };
+    $('#dashCurrent').onclick = () => { FILTER.dashStart = W.thisMonth(); FILTER.dashEnd = W.thisMonth(); W.renderAll(); };
     $('#dashExport').onclick = exportMonth;
-    pane.querySelectorAll('[data-source-detail]').forEach(button => button.onclick = () => openSourceDetail(button.dataset.sourceDetail, button.dataset.sourceMetric));
-    const dt = $('#dashDetail'); if (dt) dt.onclick = () => { FILTER.qType = FILTER.qType === 'pend' ? 'all' : 'pend'; W.renderAll(); };
+    pane.querySelectorAll('.dash-kpi[data-dash-metric]').forEach(button => button.onclick = () => openDashboardDrill(button.dataset.dashMetric, '', filteredRecords));
+    pane.querySelectorAll('.dash-number[data-dash-metric]').forEach(button => button.onclick = event => {
+      event.stopPropagation();
+      openDashboardDrill(button.dataset.dashMetric, button.dataset.dashDimension, filteredRecords);
+    });
+    pane.querySelectorAll('.dash-region-row[data-dash-row]').forEach(row => row.onclick = () => openDashboardDrill('all', row.dataset.dashRow, filteredRecords));
   }
+
   function sourceDetailRecords(source, metric, month) {
     const purchases = W.list('purchases').filter(purchase => W.purchaseRequestSource(purchase) === source);
     const purchaseById = new Map(purchases.map(purchase => [purchase.id, purchase]));
@@ -235,54 +439,46 @@
   window.goArrival = id => { switchTab('arrivals'); arrivalForm(null, id); };
 
   async function exportMonth() {
-    const month = FILTER.dash === 'all' ? W.thisMonth() : FILTER.dash;
-    const s = W.monthSummary(month);
-    const sourceRows = [
-      ['请购来源分类'],
-      ['来源', '本月申领', '申领单数', '本月到货', '到货批次', '文员实收', '签收次数', '待审核', '待核准'],
-      ...['OA请购', '行政请购', '其他'].map(source => {
-        const item = s.sources[source];
-        return [source, item.purchaseQty, item.purchaseCount, item.arriveQty, item.arriveCount, item.recvQty, item.recvCount, item.pendingReview, item.pendingApproval];
+    const start = FILTER.dashStart || W.thisMonth();
+    const end = FILTER.dashEnd || start;
+    const filters = { start, end, dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage };
+    const allRecords = dashboardRecords();
+    const records = filterDashboardRecords(allRecords, filters);
+    const { totals, byDimension } = summarizeDashboardRecords(records);
+    const trend = dashboardTrend(allRecords, { dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage }, start, end);
+    const metricHeaders = DASH_METRICS.map(metric => metric.label);
+    const summaryRows = [
+      ['物资申领与消耗追溯 V1.2.24 · 区域月度统计看板'],
+      ['开始月份', start], ['结束月份', end],
+      ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
+      ['项目', FILTER.dashProject || '全部'], ['项目阶段', FILTER.dashStage || '全部'],
+      [],
+      ['汇总指标', '笔数'], ...DASH_METRICS.map(metric => [metric.label, totals[metric.key]]),
+      [],
+      ['区域汇总'], ['区域 / 课级单位', ...metricHeaders],
+      ...[...new Set([...byDimension.keys()])].sort((a, b) => a.localeCompare(b, 'zh-CN')).map(dimension => {
+        const row = byDimension.get(dimension);
+        return [dimension, ...DASH_METRICS.map(metric => row[metric.key])];
       }),
-      ['全量合计', s.purchaseQty, s.purchaseCount, s.arriveQty, s.arriveCount, s.recvQty, s.recvCount,
-        Object.values(s.sources).reduce((sum, item) => sum + item.pendingReview, 0),
-        Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
+      ['合计', ...DASH_METRICS.map(metric => totals[metric.key])],
+      [], ['月度趋势'], ['月份', ...metricHeaders, '积压合计'],
+      ...trend.map(point => [point.month, ...DASH_METRICS.map(metric => point[metric.key]), point.backlog])
     ];
-    const rows = [
-      ['物资申领与消耗追溯 V1.2.23 · 月度汇总'],
-      ['月份', month],
-      [],
-      ['指标', '数值'],
-      ['本月申领总量', s.purchaseQty], ['本月申领单数', s.purchaseCount],
-      ['本月实际到货总量', s.arriveQty], ['本月到货批次', s.arriveCount],
-      ['实收总量', s.recvQty], ['签收次数', s.recvCount],
-      ['待签字领用单据数', s.pendingSignoffs],
-      ...W.REGIONS.map(r => ['分发至 ' + W.REGION_LABEL[r], s.dispatchByRegion[r] || 0]),
-      [],
-      ...sourceRows,
-      [],
-      ['物料库存明细'],
-      ['物料', '规格', '单位', '实收累计', '已领用累计', '剩余库存', '日均消耗', '预估可用天数', '安全库存', '告警'],
-      ...s.stocks.map(x => [x.name, x.spec, x.unit, x.recvTotal, x.usedTotal, x.remain, x.rate ? Math.round(x.rate * 100) / 100 : '', x.days == null ? '' : x.days, x.safe, x.alert === 'red' ? '低于安全库存' : x.alert === 'yellow' ? '接近安全库存' : ''])
+    const detailRows = [
+      ['日期', '环节', '物料', '区域 / 课级单位', '项目', '项目阶段', '经办人', '状态', '关联单据'],
+      ...records.sort((a, b) => String(b.date).localeCompare(String(a.date))).map(record => [
+        record.date, record.type, record.material, record.dimension, record.project, record.projectStage,
+        record.by || '', record.status || '', record.ref || ''
+      ])
     ];
-    const detailSheet = source => ({
-      name: source,
-      rows: [
-        ['日期', '类型', '物料', '数量', '状态', '经手人', '关联申领'],
-        ...['purchase', 'arrival', 'receipt']
-          .flatMap(metric => sourceDetailRecords(source, metric, month))
-          .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-          .map(record => [record.date, record.type, record.material, record.qty, record.status, record.by || '', record.ref]),
-      ],
-    });
     try {
       const bytes = await W.xlsxBuild([
-        { name: '月度汇总', rows },
-        detailSheet('OA请购'),
-        detailSheet('行政请购'),
+        { name: '统计汇总', rows: summaryRows },
+        { name: '单据明细', rows: detailRows }
       ]);
-      W.downloadBlob(bytes, `物资月度汇总_${month}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'dashboard', '', `导出 ${month} 月度汇总与请购来源明细 Excel`); W.saveState();
+      W.downloadBlob(bytes, `申领消耗统计_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      W.logOp('导出', 'dashboard', '', `导出 ${start} 至 ${end} 区域月度统计看板 Excel`); W.saveState();
+      W.toast('统计看板已导出');
     } catch (e) { W.toast('导出失败：' + e.message); }
   }
 
@@ -1926,7 +2122,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.23服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.24服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -2754,7 +2950,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -2789,7 +2985,11 @@
     oaImportPlan: oaImportPlan,
     importPurchaseRows: importPurchaseRows,
     purchaseDuplicatePlan: purchaseDuplicatePlan,
-    findPurchaseImportTable: findPurchaseImportTable
+    findPurchaseImportTable: findPurchaseImportTable,
+    dashboardRecords,
+    filterDashboardRecords,
+    summarizeDashboardRecords,
+    dashboardTrend
   });
   switchTab(['dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
 })();
