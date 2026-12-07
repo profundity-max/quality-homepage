@@ -10,13 +10,6 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
-
-  if (session.member.appOnlyAccess) {
-    return NextResponse.json(
-      { error: "账号仅允许访问物资申领与消耗追溯应用" },
-      { status: 403 },
-    );
-  }
   const query = new URL(request.url).searchParams.get("q") ?? "";
   const groups = await createSearchService(getDatabase()).quickSearch(query, 5);
   return NextResponse.json(groups);

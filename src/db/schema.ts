@@ -26,7 +26,6 @@ export const users = pgTable(
     displayName: text("display_name"),
     passwordHash: text("password_hash").notNull(),
     role: text("role").$type<Role>().notNull(),
-    appOnlyAccess: boolean("app_only_access").notNull().default(false),
     mustChangePassword: boolean("must_change_password").notNull().default(true),
     excludeFromLearningStats: boolean("exclude_from_learning_stats")
       .notNull()

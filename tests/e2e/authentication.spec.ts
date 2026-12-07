@@ -211,7 +211,6 @@ test("identity lifecycle protects lockout, sessions, revocation, and disabled ac
   await createAccountRegion
     .getByRole("combobox", { name: "角色" })
     .selectOption("reader");
-  await createAccountRegion.getByLabel("访问范围").selectOption("false");
   await createAccountRegion
     .getByLabel("临时密码", { exact: true })
     .fill("initial managed password");
@@ -395,7 +394,6 @@ test("identity lifecycle protects lockout, sessions, revocation, and disabled ac
   await mobileAccountRegion
     .getByRole("combobox", { name: "角色" })
     .selectOption("reader");
-  await mobileAccountRegion.getByLabel("访问范围").selectOption("false");
   await mobileAccountRegion
     .getByLabel("临时密码", { exact: true })
     .fill("temporary mobile password");
@@ -537,7 +535,6 @@ test("administrator renames an account and its display name from the account lis
   await createForm
     .getByRole("combobox", { name: "角色" })
     .selectOption("reader");
-  await createForm.getByLabel("访问范围").selectOption("false");
   await createForm
     .getByLabel("临时密码", { exact: true })
     .fill("temporary rename password");

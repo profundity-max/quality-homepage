@@ -29,7 +29,6 @@ export interface ManagedMember {
   username: string;
   displayName: string | null;
   role: Role;
-  appOnlyAccess: boolean;
   enabled: boolean;
   excludeFromLearningStats: boolean;
   locked: boolean;
@@ -57,7 +56,6 @@ export function createAccountAdministrationModule({
           username: users.username,
           displayName: users.displayName,
           role: users.role,
-          appOnlyAccess: users.appOnlyAccess,
           disabledAt: users.disabledAt,
           excludeFromLearningStats: users.excludeFromLearningStats,
           lockedUntil: users.lockedUntil,
@@ -69,7 +67,6 @@ export function createAccountAdministrationModule({
         username: member.username,
         displayName: member.displayName,
         role: member.role,
-        appOnlyAccess: member.appOnlyAccess,
         enabled: member.disabledAt === null,
         excludeFromLearningStats: member.excludeFromLearningStats,
         locked: member.lockedUntil !== null && member.lockedUntil > currentTime,
@@ -82,7 +79,6 @@ export function createAccountAdministrationModule({
       username: string;
       displayName: string | null;
       role: Role;
-      appOnlyAccess?: boolean;
       temporaryPassword: string;
     }): Promise<void> {
       const username = input.username.trim();
@@ -106,7 +102,6 @@ export function createAccountAdministrationModule({
           displayName: input.displayName?.trim() || null,
           passwordHash,
           role: input.role,
-          appOnlyAccess: input.appOnlyAccess ?? false,
           mustChangePassword: true,
           createdAt: occurredAt,
         });
@@ -116,54 +111,7 @@ export function createAccountAdministrationModule({
           memberId,
           "account-creation",
           occurredAt,
-          {
-            role: input.role,
-            appOnlyAccess: String(input.appOnlyAccess ?? false),
-          },
-        );
-      });
-    },
-
-    async setApplicationOnlyAccess(input: {
-      requestingUserId: UserId;
-      userId: string;
-      appOnlyAccess: boolean;
-    }): Promise<void> {
-      const occurredAt = now();
-      await client.transaction(async (transaction) => {
-        await lockAccountAdministrationWrites(transaction);
-        await assertAdministrator(transaction, input.requestingUserId);
-        const targets = await transaction
-          .select({ appOnlyAccess: users.appOnlyAccess })
-          .from(users)
-          .where(eq(users.id, input.userId))
-          .limit(1);
-        if (!targets[0]) throw new Error("Account not found.");
-        await transaction
-          .update(users)
-          .set({ appOnlyAccess: input.appOnlyAccess })
-          .where(eq(users.id, input.userId));
-        if (input.appOnlyAccess) {
-          await transaction
-            .update(sessions)
-            .set({ revokedAt: occurredAt })
-            .where(
-              and(
-                eq(sessions.userId, input.userId),
-                isNull(sessions.revokedAt),
-              ),
-            );
-        }
-        await recordAudit(
-          transaction,
-          input.requestingUserId,
-          input.userId,
-          "account-access-scope-change",
-          occurredAt,
-          {
-            from: String(targets[0].appOnlyAccess),
-            to: String(input.appOnlyAccess),
-          },
+          { role: input.role },
         );
       });
     },

@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 
 import { getIdentityModule } from "@/modules/identity";
 import type { Session } from "@/modules/identity";
-import { resolvePortalLandingPath } from "@/modules/portal-access";
 
 import { passwordChangePath, resolveSafeReturnPath } from "./return-path";
 import { sessionCookieOptions } from "./session-cookie";
@@ -45,12 +44,8 @@ export async function loginAction(
   }
 
   await setSessionCookie(result.session);
-  const requestedReturnPath = resolveSafeReturnPath(
+  const returnPath = resolveSafeReturnPath(
     typeof next === "string" ? next : null,
-  );
-  const returnPath = resolvePortalLandingPath(
-    requestedReturnPath,
-    result.member.appOnlyAccess,
   );
   redirect(
     result.mustChangePassword ? passwordChangePath(returnPath) : returnPath,
@@ -91,12 +86,7 @@ export async function changePasswordAction(
     }
     return { error: "无法更新密码，请检查输入后重试。" };
   }
-  redirect(
-    resolvePortalLandingPath(
-      resolveSafeReturnPath(typeof next === "string" ? next : null),
-      resolved.member.appOnlyAccess,
-    ),
-  );
+  redirect(resolveSafeReturnPath(typeof next === "string" ? next : null));
 }
 
 export async function logoutAction(): Promise<void> {

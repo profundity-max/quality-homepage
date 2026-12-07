@@ -22,7 +22,7 @@ export default async function WuzhiTracePage({
 }: {
   searchParams?: Promise<{ access?: string | string[] }>;
 }) {
-  const session = await requirePortalSession("/apps/wuzhi-trace");
+  await requirePortalSession("/apps/wuzhi-trace");
   const application = getApplication("wuzhi-trace");
   if (!application) notFound();
   const params = await searchParams;
@@ -31,12 +31,10 @@ export default async function WuzhiTracePage({
   return (
     <PortalShell currentPath="/apps">
       <main id="main-content" tabIndex={-1} className={styles.layout}>
-        {session.member.appOnlyAccess ? null : (
-          <Link className={styles.backLink} href="/apps">
-            <ArrowLeft size={16} aria-hidden="true" />
-            返回应用中心
-          </Link>
-        )}
+        <Link className={styles.backLink} href="/apps">
+          <ArrowLeft size={16} aria-hidden="true" />
+          返回应用中心
+        </Link>
 
         {accessExpired ? (
           <div className={styles.alert} role="alert">

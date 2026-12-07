@@ -12,13 +12,6 @@ export async function GET(
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
-
-  if (session.member.appOnlyAccess) {
-    return NextResponse.json(
-      { error: "账号仅允许访问物资申领与消耗追溯应用" },
-      { status: 403 },
-    );
-  }
   if (session.member.role !== "administrator") {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }

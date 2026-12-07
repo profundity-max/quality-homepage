@@ -12,13 +12,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
-
-  if (session.member.appOnlyAccess) {
-    return NextResponse.json(
-      { error: "账号仅允许访问物资申领与消耗追溯应用" },
-      { status: 403 },
-    );
-  }
   const formData = await request.formData();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {

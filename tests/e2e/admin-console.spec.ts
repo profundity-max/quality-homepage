@@ -13,9 +13,7 @@ test("account console filters, opens forms on demand and restores keyboard focus
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const create = page.getByRole("button", { name: "新建账号" });
   await create.click();
-  const createDialog = page.getByRole("dialog", { name: "创建账号" });
-  await expect(createDialog).toBeVisible();
-  await expect(createDialog.getByLabel("访问范围")).toHaveValue("true");
+  await expect(page.getByRole("dialog", { name: "创建账号" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(create).toBeFocused();
   await page.getByLabel("姓名或账号").fill("columnadmin");
