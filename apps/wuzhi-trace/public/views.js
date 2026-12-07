@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.19 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.20 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -248,7 +248,7 @@
         Object.values(s.sources).reduce((sum, item) => sum + item.pendingApproval, 0)],
     ];
     const rows = [
-      ['物资申领与消耗追溯 V1.2.19 · 月度汇总'],
+      ['物资申领与消耗追溯 V1.2.20 · 月度汇总'],
       ['月份', month],
       [],
       ['指标', '数值'],
@@ -349,6 +349,58 @@
     '物品分类\n（模治具/设备/耗材/备品备件/生产物料等）',
     '申请原因（用途）及数量逻辑\n（数量多的需要提供计算逻辑）',
     '预算名录                   （部门费用/设备预算/模治具）', '费用类别', '是否客户付费', 'BPM确认', '是否在预算内', '部门备注超预算原因'];
+  const ADMIN_HEADERS = ['No', '存货编码', '存货名称', '规格', '描述', '单位', '申购数量', '月消耗量', '上月剩余量', '提需部门', '具体用途'];
+  const TEMPLATE_META = {
+    oa: { label: 'OA模板', required: OA_HEADERS, downloadName: 'OA请购导入模板.xlsx' },
+    admin: { label: '行政模板', required: ADMIN_HEADERS, downloadName: '行政备库存物料模板.xlsx' }
+  };
+  function normImportHeader(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, '').trim();
+  }
+  function headersMatchTemplate(headers, templateType) {
+    const actual = new Set((headers || []).map(normImportHeader).filter(Boolean));
+    const required = TEMPLATE_META[templateType].required.map(normImportHeader);
+    return required.every(header => actual.has(header));
+  }
+  function detectTemplateType(headers) {
+    if (headersMatchTemplate(headers, 'admin')) return 'admin';
+    if (headersMatchTemplate(headers, 'oa')) return 'oa';
+    return '';
+  }
+  function findPurchaseTemplateTable(sheets, templateType) {
+    let best = null;
+    const activeSheet = sheets && sheets.__sheetInfo && sheets.__sheetInfo.activeSheet;
+    for (const [sheetName, rows] of importSheetEntries(sheets)) {
+      if (!Array.isArray(rows) || rows.length < 2) continue;
+      const maxHeaderIndex = Math.min(rows.length - 2, 20);
+      for (let headerIndex = 0; headerIndex <= maxHeaderIndex; headerIndex += 1) {
+        const headers = (rows[headerIndex] || []).map(value => String(value || '').trim());
+        if (!headersMatchTemplate(headers, templateType)) continue;
+        const mapping = W.guessMapping(headers, 'purchases');
+        const dataRows = rows.slice(headerIndex + 1);
+        while (dataRows.length && dataRows[dataRows.length - 1].every(value => String(value == null ? '' : value).trim() === '')) dataRows.pop();
+        const populated = dataRows.filter(row => {
+          const code = mapping.code != null ? String(row[mapping.code] || '').trim() : '';
+          const name = mapping.materialName != null ? String(row[mapping.materialName] || '').trim() : '';
+          return Boolean(code || name);
+        }).length;
+        const score = populated * 1000 + (sheetName === activeSheet ? 100000 : 0) - headerIndex;
+        const candidate = { sheetName, headers, mapping, rows: dataRows, firstDataRow: headerIndex + 2, populated, score };
+        if (!best || candidate.score > best.score) best = candidate;
+      }
+    }
+    return best;
+  }
+  function detectWorkbookTemplateType(sheets) {
+    for (const [, rows] of importSheetEntries(sheets)) {
+      if (!Array.isArray(rows)) continue;
+      for (let index = 0; index <= Math.min(rows.length - 1, 20); index += 1) {
+        const detected = detectTemplateType(rows[index] || []);
+        if (detected) return detected;
+      }
+    }
+    return '';
+  }
 
   const OA_COLUMN_WIDTHS = [56, 92, 112, 100, 92, 100, 82, 104, 100, 100, 132, 132, 132, 190, 64, 82, 82, 82, 82, 104, 104, 92, 150, 108, 122, 112, 132, 210, 144, 104, 100, 88, 96, 160];
   const OA_NUMBER_COLUMNS = new Set([0, 15, 16, 17, 18]);
@@ -473,6 +525,7 @@
   function purchaseImportResult(result) {
     const details = [...result.warnings, ...result.errors];
     openModal(modalShell('📥 申领 Excel 导入结果', `
+      ${result.templateLabel ? `<p class="muted">导入模板：<b>${W.esc(result.templateLabel)}</b></p>` : ''}
       ${result.sourceSheet ? `<p class="muted">本次读取工作表：<b>${W.esc(result.sourceSheet)}</b></p>` : ''}
       <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
       <p class="muted">Excel 中的非空行都会写入台账，不再按重复字段跳过。数量为空或无法识别时，整行仍会导入并标记为“待补充”。</p>
@@ -483,9 +536,11 @@
     W.renderAll();
   }
 
-  function importPurchaseRows(rows, mapping, firstDataRow, sourceSheet) {
+  function importPurchaseRows(rows, mapping, firstDataRow, sourceSheet, templateType) {
     const route = W.resolveApprovalRoute();
-    const result = { sourceSheet: sourceSheet || '', total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
+    const adminTemplate = templateType === 'admin';
+    const templateLabel = adminTemplate ? '行政模板' : 'OA模板';
+    const result = { templateType: templateType || 'oa', templateLabel, sourceSheet: sourceSheet || '', total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
     const parseQty = raw => {
       const value = String(raw == null ? '' : raw).trim();
       const direct = W.num(value);
@@ -518,15 +573,17 @@
         if (!parsedQty.valid) {
           result.warnings.push(`行${lineNo}：数量列为空或无法识别（原值“${qtyRaw || '空'}”），已原样导入并标记为待补充`);
         }
-        const dateRaw = gv('date');
+        const dateRaw = adminTemplate ? '' : gv('date');
         const normalizedDate = dateRaw ? W.normDate(dateRaw) : '';
-        const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate);
-        const date = dateValid ? normalizedDate : dateRaw;
-        if (!dateValid) {
+        const dateValid = adminTemplate || /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate);
+        const date = adminTemplate ? W.today() : (dateValid ? normalizedDate : dateRaw);
+        if (!dateValid && !adminTemplate) {
           result.warnings.push(`行${lineNo}：申领日期为空或格式无法识别（原值“${dateRaw || '空'}”），已原样导入并标记为待补充`);
         }
         const sourceRaw = gv('requestSource');
-        let requestSource = !sourceRaw || /^OA/i.test(sourceRaw)
+        let requestSource = adminTemplate
+          ? '行政请购'
+          : !sourceRaw || /^OA/i.test(sourceRaw)
           ? 'OA请购'
           : sourceRaw.includes('行政')
             ? '行政请购'
@@ -575,6 +632,9 @@
           description,
           lineDemand: gv('lineDemand'),
           currentQty: gv('currentQty'),
+          monthlyConsumption: gv('monthlyConsumption'),
+          lastMonthRemaining: gv('lastMonthRemaining'),
+          importTemplateType: templateType || 'oa',
           unitPrice: gv('unitPrice'),
           requiredDate: gv('requiredDate') ? W.normDate(gv('requiredDate')) : '',
           location: gv('location') || gv('dest'),
@@ -590,6 +650,10 @@
           withinBudget: gv('withinBudget'),
           budgetNote: gv('budgetNote')
         };
+        if (adminTemplate) {
+          if (!candidate.lineDemand) candidate.lineDemand = candidate.monthlyConsumption;
+          if (!candidate.currentQty) candidate.currentQty = candidate.lastMonthRemaining;
+        }
         const importKey = W.purchaseImportKey(candidate, material);
         const needsCompletion = !parsedQty.valid || !dateValid || !route.ok || materialNeedsCompletion;
         W.upsert('purchases', {
@@ -597,7 +661,7 @@
           ...W.approvalRouteSnapshot(route, W.currentMember()),
           approvalStatus: needsCompletion ? W.APPROVAL_INCOMPLETE : route.initialStatus,
           importKey
-        }, `申领 Excel 导入：${materialName || code} ×${W.fmtQty(qty)}；${needsCompletion ? '待补充' : '自动路由 ' + route.initialStatus}`);
+        }, `[${templateLabel}] 申领导入：${materialName || code} ×${W.fmtQty(qty)}；${needsCompletion ? '待补充' : '自动路由 ' + route.initialStatus}`);
         result.ok += 1;
         if (needsCompletion) result.needsCompletion += 1;
       } catch (error) {
@@ -605,7 +669,7 @@
         result.errors.push(`行${lineNo}：${error.message}`);
       }
     });
-    W.logOp('导入', 'purchases', '', `Excel 申领导入（${result.sourceSheet || '未知工作表'}）：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
+    W.logOp('导入', 'purchases', '', `[${templateLabel}] Excel 申领导入（${result.sourceSheet || '未知工作表'}）：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
     W.saveState();
     return result;
   }
@@ -711,7 +775,62 @@
     return best;
   }
 
-  async function purchaseImport(file) {
+  async function downloadOATemplate() {
+    try {
+      const bytes = await W.xlsxBuild([
+        { name: 'OA请购导入模板', rows: [OA_HEADERS] },
+        { name: '填写说明', rows: [
+          ['OA请购导入模板填写说明'],
+          ['1. 从表头下一行开始填写，保持34列表头不变。'],
+          ['2. 存货编码或存货名称至少填写一项，请购数量必须可识别。'],
+          ['3. OA模板导入后默认归为OA请购，并按成员名单审批路由进入审批。'],
+        ] },
+      ]);
+      W.downloadBlob(bytes, TEMPLATE_META.oa.downloadName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    } catch (error) {
+      W.toast('OA模板下载失败：' + error.message);
+    }
+  }
+  function templateDownloadButtonsHtml() {
+    return `<button type="button" class="btn sm" data-download-oa>下载 OA 模板</button><a class="btn sm" href="templates/行政备库存物料模板.xlsx" download="行政备库存物料模板.xlsx">下载行政模板</a>`;
+  }
+  function bindTemplateDownloadButtons(root) {
+    (root || document).querySelectorAll('[data-download-oa]').forEach(button => {
+      button.onclick = downloadOATemplate;
+    });
+  }
+  function openPurchaseImportDialog() {
+    openModal(modalShell('📥 导入申领 Excel', `
+      <div class="frow">
+        <label>模板类型 *<select id="purchaseTemplateType"><option value="oa">OA模板</option><option value="admin">行政模板</option></select></label>
+        <label>选择文件 *<input type="file" id="purchaseImpFile" accept=".xlsx,.csv"></label>
+      </div>
+      <p class="muted">先选择模板类型，再上传对应文件。系统会严格校验表头并自动映射，无需手工选列。</p>
+      <div class="batch-bar" style="margin-top:10px"><span class="batch-title">模板下载</span>${templateDownloadButtonsHtml()}</div>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="purchaseImportStart">开始导入</button>`));
+    bindTemplateDownloadButtons($('#modalBox'));
+    $('#purchaseImportStart').onclick = () => {
+      const file = $('#purchaseImpFile').files && $('#purchaseImpFile').files[0];
+      const templateType = $('#purchaseTemplateType').value;
+      if (!file) { W.toast('请先选择要导入的文件'); return; }
+      purchaseImport(file, templateType).catch(error => W.toast('申领导入失败：' + error.message));
+    };
+  }
+  function showTemplateMismatch(selectedType, detectedType) {
+    const selectedLabel = TEMPLATE_META[selectedType] ? TEMPLATE_META[selectedType].label : '所选模板';
+    const detectedLabel = TEMPLATE_META[detectedType] ? TEMPLATE_META[detectedType].label : '';
+    const detectedText = detectedLabel
+      ? `文件表头实际符合<b>${detectedLabel}</b>。`
+      : '文件表头无法识别为 OA 模板或行政模板。';
+    openModal(modalShell('❌ 模板类型不匹配', `
+      <p>您选择的是<b>${selectedLabel}</b>，但${detectedText}</p>
+      <p class="muted">请重新选择正确的模板类型，或下载对应模板填写后再次导入。必须保持模板原始表头。</p>
+      <div class="batch-bar" style="margin-top:10px"><span class="batch-title">模板下载</span>${templateDownloadButtonsHtml()}</div>
+    `, `<button class="btn" onclick="closeModal()">关闭</button><button class="btn pri" id="purchaseImportRetry">重新选择模板</button>`));
+    bindTemplateDownloadButtons($('#modalBox'));
+    $('#purchaseImportRetry').onclick = openPurchaseImportDialog;
+  }
+  async function purchaseImport(file, templateType = 'oa') {
     if (!W.canCreatePurchase()) { W.toast('当前身份不能导入申领单，请确认成员名单及审批路由'); return; }
     let sheets;
     try {
@@ -721,12 +840,15 @@
       W.toast('文件解析失败：' + error.message);
       return;
     }
-    const selected = findPurchaseImportTable(sheets);
-    if (!selected) { W.toast('未找到申领表头，请至少保留“存货编码”或“存货名称”列'); return; }
+    const selected = findPurchaseTemplateTable(sheets, templateType);
+    if (!selected) {
+      showTemplateMismatch(templateType, detectWorkbookTemplateType(sheets));
+      return;
+    }
     if (!selected.rows.length) { W.toast('没有找到可导入的数据行，请从表头下一行开始填写'); return; }
     const { mapping } = selected;
-    if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName);
+    if (mapping.code == null && mapping.materialName == null) { showTemplateMismatch(templateType, detectWorkbookTemplateType(sheets)); return; }
+    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName, templateType);
     purchaseImportResult(result);
     W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
   }
@@ -844,7 +966,7 @@
       ${batchBar}
       ${scopeNote}
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
-      <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div><input type="file" id="purchaseImpFile" accept=".xlsx,.csv" style="display:none"></div>`;
+      <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#buyMonth').onchange = e => { FILTER.buy = e.target.value || 'all'; W.renderAll(); };
     $('#buyUnit').onchange = e => { FILTER.buyUnit = e.target.value; W.renderAll(); };
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
@@ -880,15 +1002,7 @@
     };
     updateBatchSelection();
     const purchaseImportButton = $('#btnPurchaseImport');
-    const purchaseImportFile = $('#purchaseImpFile');
-    if (purchaseImportButton && purchaseImportFile) {
-      purchaseImportButton.onclick = () => purchaseImportFile.click();
-      purchaseImportFile.onchange = e => {
-        const file = e.target.files && e.target.files[0];
-        if (file) purchaseImport(file).catch(error => W.toast('申领导入失败：' + error.message));
-        e.target.value = '';
-      };
-    }
+    if (purchaseImportButton) purchaseImportButton.onclick = openPurchaseImportDialog;
     const add = $('#btnAddPurchase');
     if (add) add.onclick = () => purchaseForm(null);
     pane.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => purchaseForm(b.dataset.edit));
@@ -1710,7 +1824,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.19服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.20服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.19 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.20 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -15,7 +15,7 @@ window.WZ = (function () {
     'description', 'lineDemand', 'currentQty', 'unitPrice', 'requiredDate', 'location',
     'detailedLocation', 'engineeringApproved', 'engineeringDri', 'engineeringApprovedAt',
     'itemCategory', 'budgetList', 'expenseCategory', 'customerPaid', 'bpmConfirmed',
-    'withinBudget', 'budgetNote', 'importKey', 'qtyRaw', 'dateRaw'];
+    'withinBudget', 'budgetNote', 'importKey', 'qtyRaw', 'dateRaw', 'monthlyConsumption', 'lastMonthRemaining', 'importTemplateType'];
   /* ---- 部门 / 区域：可配置清单（设置页维护，localStorage 持久化） ---- */
   const ORG_KEY = 'WZ_ORG_CFG';
   const ORG_SCHEMA_VERSION = 3;
@@ -1657,7 +1657,7 @@ window.WZ = (function () {
     },
     purchases: {
       applicant: ['申请人'],
-      dept: ['申请部门', '请购部门', '部门'],
+      dept: ['申请部门', '请购部门', '部门', '提需部门'],
       requestUnit: ['申请课级单位'],
       supervisor: ['部门主管'],
       project: ['项目'],
@@ -1672,7 +1672,9 @@ window.WZ = (function () {
       unit: ['单位', '计量单位'],
       lineDemand: ['线体需求'],
       currentQty: ['现有数量'],
-      qty: ['请购数量', '申领数量', '采购数量', '数量', '申领量', '采购量'],
+      qty: ['请购数量', '申领数量', '采购数量', '申购数量', '数量', '申领量', '采购量'],
+      monthlyConsumption: ['月消耗量', '月用量'],
+      lastMonthRemaining: ['上月剩余量', '上月结余'],
       unitPrice: ['单价'],
       date: ['申请时间', '申领日期', '采购日期', '日期'],
       requiredDate: ['需求时间'],
@@ -1684,7 +1686,7 @@ window.WZ = (function () {
       itemCategory: ['物品分类（模治具/设备/耗材/备品备件/生产物料等）', '物品分类'],
       category: ['物品分类', '物品类型', '分类'],
       requestSource: ['请购来源', '请购类型', '申领来源', '采购来源', '来源'],
-      purpose: ['申请原因', '用途说明', '用途', '用途描述'],
+      purpose: ['申请原因', '用途说明', '用途', '用途描述', '具体用途'],
       dest: ['使用去向', '地点', '去向', '使用目的'],
       budgetList: ['预算名录（部门费用/设备预算/模治具）', '预算名录'],
       expenseCategory: ['费用类别'],

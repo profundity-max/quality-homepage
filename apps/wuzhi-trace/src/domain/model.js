@@ -27,6 +27,7 @@ const FIELDS = Object.freeze([
   'requiredDate', 'location', 'detailedLocation', 'engineeringApproved', 'engineeringDri',
   'engineeringApprovedAt', 'itemCategory', 'budgetList', 'expenseCategory', 'customerPaid',
   'bpmConfirmed', 'withinBudget', 'budgetNote', 'importKey', 'qtyRaw', 'dateRaw',
+  'monthlyConsumption', 'lastMonthRemaining', 'importTemplateType',
 ]);
 
 function sortKeys(value) {

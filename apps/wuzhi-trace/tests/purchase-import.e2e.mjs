@@ -13,7 +13,7 @@ const contentTypes = {
 const server = createServer(async (request, response) => {
   const pathname = request.url === '/' ? '/index.html' : request.url.split('?')[0];
   try {
-    const file = await readFile(join(publicDir, pathname));
+    const file = await readFile(join(publicDir, decodeURIComponent(pathname)));
     response.writeHead(200, { 'content-type': contentTypes[extname(pathname)] || 'application/octet-stream' });
     response.end(file);
   } catch {
@@ -59,6 +59,9 @@ try {
     W.renderAll();
   });
   await page.getByRole('button', { name: '申领台账' }).click();
+  const adminTemplateResponse = await page.context().request.get(`${origin}/templates/${encodeURIComponent('行政备库存物料模板.xlsx')}`);
+  assert.equal(adminTemplateResponse.status(), 200);
+  assert.ok((await adminTemplateResponse.body()).length > 0);
 
   const base64 = await page.evaluate(async ({ headers, rows }) => {
     const hiddenRows = Array.from({ length: 10 }, (_, index) => {
@@ -82,9 +85,15 @@ try {
   });
   const upload = { name: 'purchase-import.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(base64, 'base64') };
 
+  await page.locator('#btnPurchaseImport').click();
+  await page.locator('#purchaseTemplateType').selectOption('oa');
+  assert.equal(await page.locator('[data-download-oa]').count(), 1);
+  assert.equal(await page.locator('a[download="行政备库存物料模板.xlsx"]').count(), 1);
   await page.locator('#purchaseImpFile').setInputFiles(upload);
+  await page.locator('#purchaseImportStart').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   let modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(modalText, /导入模板：OA模板/);
   assert.match(modalText, /本次读取工作表：申领台账/);
   assert.match(modalText, /已导入 4/);
   assert.match(modalText, /待补充 1/);
@@ -94,7 +103,10 @@ try {
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 1);
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
+  await page.locator('#btnPurchaseImport').click();
+  await page.locator('#purchaseTemplateType').selectOption('oa');
   await page.locator('#purchaseImpFile').setInputFiles(upload);
+  await page.locator('#purchaseImportStart').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
   assert.match(modalText, /已导入 4/);
@@ -115,32 +127,50 @@ try {
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 3);
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
-  const noQuantityBase64 = await page.evaluate(async () => {
+  const adminBase64 = await page.evaluate(async () => {
     const bytes = await window.WZ.xlsxBuild([{
-      name: '导入模板',
+      name: '行政模板',
       rows: [
-        ['存货编码', '存货名称', '规格型号', '单位'],
-        ['NO-QTY-A', '无数量物料A', '规格A', '包'],
-        ['NO-QTY-B', '无数量物料B', '规格B', '个'],
+        ['ONE品质部月请购备库存统计表'],
+        ['No', '存货编码', '存货名称', '规格', '描述', '单位', '申购数量', '月消耗量', '上月剩余量', '提需部门', '具体用途'],
+        [1, 'ADMIN-A', '行政测试A', '规格A', '描述A', '包', 4, 2, 10, '品质部', '用途A'],
+        [2, 'ADMIN-B', '行政测试B', '规格B', '描述B', '个', '', 1, 5, '品质部', '用途B'],
       ],
     }]);
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(binary);
   });
-  await page.locator('#purchaseImpFile').setInputFiles({
-    name: '没有数量列.xlsx',
+  const adminUpload = {
+    name: '行政模板测试.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    buffer: Buffer.from(noQuantityBase64, 'base64'),
-  });
+    buffer: Buffer.from(adminBase64, 'base64'),
+  };
+  await page.locator('#btnPurchaseImport').click();
+  await page.locator('#purchaseTemplateType').selectOption('oa');
+  await page.locator('#purchaseImpFile').setInputFiles(adminUpload);
+  await page.locator('#purchaseImportStart').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('模板类型不匹配'));
+  modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(modalText, /您选择的是OA模板/);
+  assert.match(modalText, /实际符合行政模板/);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 3);
+
+  await page.locator('#purchaseImportRetry').click();
+  await page.locator('#purchaseTemplateType').selectOption('admin');
+  await page.locator('#purchaseImpFile').setInputFiles(adminUpload);
+  await page.locator('#purchaseImportStart').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('申领 Excel 导入结果'));
   modalText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(modalText, /导入模板：行政模板/);
   assert.match(modalText, /已导入 2/);
-  assert.match(modalText, /待补充 2/);
+  assert.match(modalText, /待补充 1/);
   assert.match(modalText, /失败 0/);
-  assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => [ '无数量物料A', '无数量物料B' ].some(name => (window.WZ.get('materials', purchase.mid) || {}).name === name) && purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 2);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 5);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.importTemplateType === 'admin' && purchase.requestSource === '行政请购' && purchase.monthlyConsumption === '2' && purchase.lastMonthRemaining === '10').length), 1);
+  assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.importTemplateType === 'admin' && purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 1);
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 申领导入：跨工作表识别、全行导入、待补充标记、重复保留与手动清理');
+  console.log('PASS 申领导入：OA/行政模板选择、严格表头校验、自动映射、待补充标记与手动清理');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
