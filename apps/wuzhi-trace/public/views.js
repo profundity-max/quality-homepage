@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.26 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.27 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -503,7 +503,7 @@
     p['待核准'].filter(W.canApprovePurchase).forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag blue">待核准</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>申领 ${W.fmtQty(r.qty)}</td><td>${W.esc(r.date || '')}</td><td>${W.esc(r.reviewedBy || r.by || '')}</td><td><button class="btn sm" onclick="goTab('purchases')">去核准</button></td></tr>`); });
     p['待到货'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag blue">待到货</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>申领 ${W.fmtQty(r.qty)}</td><td>${W.esc(r.date || '')}</td><td>${W.esc(r.by || '')}</td><td><button class="btn sm pri" onclick="goArrival('${r.id}')">登记到货</button></td></tr>`); });
     p['待签收'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag yellow">待签收</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>到货 ${W.fmtQty(r.arrQty)}</td><td>${W.esc(r.arrDate || '')}</td><td>${W.esc(r.by || '')}</td><td><button class="btn sm" onclick="goTab('arrivals')">去处理</button></td></tr>`); });
-    p['待领用确认'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag red">待领用确认</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>分发 ${W.fmtQty(r.qty)} → ${W.esc(W.REGION_LABEL[r.region] || r.region)}</td><td>${W.esc(r.at || '')}</td><td>${W.esc(r.byWho || '')}</td><td><button class="btn sm" onclick="goTab('dispatch')">去签字</button></td></tr>`); });
+    p['待领用确认'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag red">待领用确认</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>分发 ${W.fmtQty(r.qty)} → ${W.esc(W.REGION_LABEL[r.region] || r.region)}</td><td>${W.esc(r.at || '')}</td><td>${W.esc(r.byWho || '')}</td><td><button class="btn sm" onclick="goTab('dispatch')">去电子签字</button></td></tr>`); });
     return rows.length ? `<div class="twrap"><table><thead><tr><th>状态</th><th>物料</th><th>数量</th><th>日期</th><th>操作人</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="empty">🎉 没有待办单据</p>';
   }
   window.goTab = switchTab;
@@ -521,7 +521,7 @@
     const trend = dashboardTrend(allRecords, { dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage }, trendStart, trendEnd);
     const metricHeaders = DASH_METRICS.map(metric => metric.label);
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.26 · 区域月度统计看板'],
+      ['物资申领与消耗追溯 V1.2.27 · 区域月度统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
       ['项目', FILTER.dashProject || '全部'], ['项目阶段', FILTER.dashStage || '全部'],
@@ -1758,29 +1758,52 @@
     let items = W.list('dispatches').filter(d => W.inScope('dispatches', d)).filter(d => W.inMonth(d.at, month));
     if (region) items = items.filter(d => d.region === region);
     items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const signableCount = items.filter(d => !W.signoffOf(d.id) && W.canConfirmDispatch(d)).length;
     const rows = items.map(d => {
       const mt = W.get('materials', d.mid);
       const s = W.signoffOf(d.id);
       const sigTag = s ? `<span class="tag green">已确认</span>` : `<span class="tag red">待领用确认</span>`;
       const canOp = W.canOperateRec('dispatches', d);
       const canSign = !s && W.canConfirmDispatch(d);
-      return `<tr><td>${W.esc(d.at)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${W.esc(W.REGION_LABEL[d.region] || d.region)}</td><td>${W.esc(d.claimantName || '—')}</td><td>${W.esc(d.subordinateLeaderName || d.dept || '—')}</td><td>${W.fmtQty(d.qty)}</td><td>${W.esc(d.byWho)}</td><td>${sigTag}<br><span class="muted">${s ? W.esc(s.signer) + ' ' + W.esc(s.sigAt || '') : ''}</span></td>
-        <td>${canSign ? `<button class="btn sm pri" data-sign="${d.id}">签字确认</button> ` : ''}${s && s.sigData ? `<button class="btn sm" data-view="${d.id}">查看签名</button>` : ''}${editable ? (canOp ? `<button class="btn sm" data-edit="${d.id}">编辑</button> <button class="btn sm danger" data-del="${d.id}">删除</button>` : '<span class="muted">他人单据</span>') : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="9" class="empty">暂无分发记录</td></tr>`;
-    pane.innerHTML = `<div class="card"><h3>📤 物料分发 & 领用签字确认
+      const pick = canSign ? `<label class="batch-check" title="选择后批量电子签字"><input type="checkbox" data-signoff-pick="${d.id}" aria-label="选择${W.esc(mt ? mt.name : '分发记录')}电子签字"></label>` : '<span class="muted">—</span>';
+      return `<tr><td>${pick}</td><td>${W.esc(d.at)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${W.esc(W.REGION_LABEL[d.region] || d.region)}</td><td>${W.esc(d.claimantName || '—')}</td><td>${W.esc(d.subordinateLeaderName || d.dept || '—')}</td><td>${W.fmtQty(d.qty)}</td><td>${W.esc(d.byWho)}</td><td>${sigTag}<br><span class="muted">${s ? W.esc(s.signer) + ' ' + W.esc(s.sigAt || '') : ''}</span></td>
+        <td>${canSign ? `<button class="btn sm pri" data-sign="${d.id}">电子签字</button> ` : ''}${s && s.sigData ? `<button class="btn sm" data-view="${d.id}">查看电子签名</button>` : ''}${editable ? (canOp ? `<button class="btn sm" data-edit="${d.id}">编辑</button> <button class="btn sm danger" data-del="${d.id}">删除</button>` : '<span class="muted">他人单据</span>') : ''}</td></tr>`;
+    }).join('') || `<tr><td colspan="10" class="empty">暂无分发记录</td></tr>`;
+    pane.innerHTML = `<div class="card"><h3>📤 物料分发 & 领用电子签字确认
       <span class="sp">
         <input type="month" id="dspMonth" value="${month === 'all' ? W.thisMonth() : month}">
         <select id="dspRegion"><option value="">全部区域</option>${W.REGIONS.map(r => `<option value="${r}" ${region === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select>
         <button class="btn sm" id="dspAll">全部月份</button>
+        ${signableCount ? '<button class="btn sm" id="btnBatchSignoff" disabled>批量电子签字 <span id="signoffPickCount">0</span></button>' : ''}
         ${editable ? '<button class="btn pri sm" id="btnAddDispatch">＋ 物料下发</button>' : ''}
       </span></h3>
-      <p class="muted">区域领用人可确认本区域分配单；隶属区域领用人只能确认分配给本人的单据。</p>
-      <div class="twrap"><table><thead><tr><th>分发时间</th><th>物料</th><th>分发区域</th><th>领用人</th><th>隶属区域负责人</th><th>分发数量</th><th>分发人</th><th>领用确认</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <p class="muted">区域领用人可电子确认本区域分配单；隶属区域领用人只能确认分配给本人的单据。可勾选多条共用一次电子签名。</p>
+      <div class="twrap"><table><thead><tr><th><input type="checkbox" id="signoffSelectAll" aria-label="全选可电子签字的分发单"></th><th>分发时间</th><th>物料</th><th>分发区域</th><th>领用人</th><th>隶属区域负责人</th><th>分发数量</th><th>分发人</th><th>领用确认</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#dspMonth').onchange = e => { FILTER.dsp = e.target.value || 'all'; W.renderAll(); };
     $('#dspRegion').onchange = e => { FILTER.dspRegion = e.target.value; W.renderAll(); };
     $('#dspAll').onclick = () => { FILTER.dsp = 'all'; FILTER.dspRegion = ''; W.renderAll(); };
     const add = $('#btnAddDispatch');
     if (add) add.onclick = () => dispatchForm(null);
+    const signPicks = [...pane.querySelectorAll('[data-signoff-pick]')];
+    const signAll = $('#signoffSelectAll');
+    const batchSignButton = $('#btnBatchSignoff');
+    const refreshSignPicks = () => {
+      const selected = signPicks.filter(input => input.checked).map(input => input.dataset.signoffPick);
+      if ($('#signoffPickCount')) $('#signoffPickCount').textContent = String(selected.length);
+      if (batchSignButton) batchSignButton.disabled = selected.length === 0;
+      if (signAll) {
+        signAll.checked = selected.length > 0 && selected.length === signPicks.length;
+        signAll.indeterminate = selected.length > 0 && selected.length < signPicks.length;
+        signAll.disabled = signPicks.length === 0;
+      }
+    };
+    if (signAll) signAll.onchange = () => {
+      signPicks.forEach(input => { input.checked = signAll.checked; });
+      refreshSignPicks();
+    };
+    signPicks.forEach(input => { input.onchange = refreshSignPicks; });
+    if (batchSignButton) batchSignButton.onclick = () => batchSignForm(signPicks.filter(input => input.checked).map(input => input.dataset.signoffPick));
+    refreshSignPicks();
     pane.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => dispatchForm(b.dataset.edit));
     pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
       if (confirm('确认删除该分发记录？')) W.remove('dispatches', b.dataset.del, '删除分发记录');
@@ -1858,7 +1881,7 @@
         at: $('#fAt').value || W.nowStr(), byWho: W.me().name || '—',
         claimantId: claimant.id, claimantName: claimant.name
       }, `下发 ${W.REGION_LABEL[region]} ${claimant.name} ${W.fmtQty(qty)}`);
-      closeModal(); W.toast('已下发，等待领用人签字确认');
+      closeModal(); W.toast('已下发，等待领用人电子签字确认');
     };
   }
 
@@ -1950,60 +1973,97 @@
     };
   }
 
-  /* ---------------- 签名板 ---------------- */
-  function signForm(did) {
-    const d = W.get('dispatches', did);
-    const mt = W.get('materials', d.mid);
-    let ctx = null;
-    openModal(modalShell('✍️ 领用签字确认', `
-      <p style="margin-bottom:10px">物料：<b>${W.esc(mt ? mt.name : '?')}</b> · 数量 <b>${W.fmtQty(d.qty)}</b> → ${W.esc(W.REGION_LABEL[d.region] || d.region)}<br><span class="muted">领用人 ${W.esc(d.claimantName || '未指定')} · 隶属区域负责人 ${W.esc(d.subordinateLeaderName || '未填写')} · 分发时间 ${W.esc(d.at)} · 分发人 ${W.esc(d.byWho)}</span></p>
-      <canvas id="sigCanvas" class="sigpad" width="560" height="200" style="width:100%"></canvas>
-      <div class="frow" style="margin-top:8px">
-        <label>领用人姓名 *<input id="fSigner" value="${W.esc(W.me().name || '')}"></label>
-        <button class="btn sm" id="sigClear">清除重签</button>
-        <span class="muted" id="sigHint">在上方白框内手写签名</span>
-      </div>
-    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">确认领用</button>`));
+  /* ---------------- 电子签名板 ---------------- */
+  function initializeElectronicSignaturePad() {
     try {
       const canvas = $('#sigCanvas');
-      ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d');
       ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111827';
       let drawing = false, lx = 0, ly = 0, drawn = false;
-      const pos = e => {
-        const r = canvas.getBoundingClientRect();
-        const src = e.touches && e.touches[0] ? e.touches[0] : e;
-        return { x: (src.clientX - r.left) * canvas.width / r.width, y: (src.clientY - r.top) * canvas.height / r.height };
+      const pos = event => {
+        const rect = canvas.getBoundingClientRect();
+        const source = event.touches && event.touches[0] ? event.touches[0] : event;
+        return { x: (source.clientX - rect.left) * canvas.width / rect.width, y: (source.clientY - rect.top) * canvas.height / rect.height };
       };
-      const down = e => { drawing = true; const p = pos(e); lx = p.x; ly = p.y; e.preventDefault(); };
-      const move = e => {
+      const down = event => { drawing = true; const point = pos(event); lx = point.x; ly = point.y; event.preventDefault(); };
+      const move = event => {
         if (!drawing) return;
-        const p = pos(e); drawn = true;
-        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(p.x, p.y); ctx.stroke();
-        lx = p.x; ly = p.y; e.preventDefault();
+        const point = pos(event); drawn = true;
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(point.x, point.y); ctx.stroke();
+        lx = point.x; ly = point.y; event.preventDefault();
       };
       const up = () => { drawing = false; };
       canvas.addEventListener('mousedown', down); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', up); canvas.addEventListener('mouseleave', up);
       canvas.addEventListener('touchstart', down, { passive: false }); canvas.addEventListener('touchmove', move, { passive: false }); canvas.addEventListener('touchend', up);
       $('#sigClear').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); drawn = false; };
-      $('#fSave').onclick = () => {
-        const signer = $('#fSigner').value.trim();
-        if (!signer) { W.toast('请填写领用人姓名'); return; }
-        const sigData = drawn ? canvas.toDataURL('image/png') : '';
-        W.upsert('signoffs', { did, signer, sigData, sigAt: W.nowStr() }, `领用确认 ${W.REGION_LABEL[d.region] || d.region}：${signer}`);
-        closeModal(); W.toast('领用确认完成 ✓');
+      return {
+        getSignature: () => drawn ? canvas.toDataURL('image/png') : '',
+        clear: () => { ctx.clearRect(0, 0, canvas.width, canvas.height); drawn = false; }
       };
-    } catch (e) {
-      // Canvas 不可用 → 退化为姓名确认
-      const cv = $('#sigCanvas'); if (cv) cv.style.display = 'none';
-      $('#sigClear').style.display = 'none';
-      $('#sigHint').textContent = '（当前环境不支持手写，将以姓名确认留档）';
-      $('#fSave').onclick = () => {
-        const signer = $('#fSigner').value.trim();
-        if (!signer) { W.toast('请填写领用人姓名'); return; }
-        W.upsert('signoffs', { did, signer, sigData: '', sigAt: W.nowStr() }, `领用确认（姓名）：${signer}`);
-        closeModal(); W.toast('领用确认完成 ✓');
-      };
+    } catch (error) {
+      const canvas = $('#sigCanvas'); if (canvas) canvas.style.display = 'none';
+      if ($('#sigClear')) $('#sigClear').style.display = 'none';
+      if ($('#sigHint')) $('#sigHint').textContent = '（当前环境不支持手写，将以姓名确认留档）';
+      return null;
     }
+  }
+
+  function signForm(did) {
+    const dispatch = W.get('dispatches', did);
+    if (!dispatch || W.signoffOf(dispatch.id) || !W.canConfirmDispatch(dispatch)) { W.toast('该分发单当前不可电子签字'); return; }
+    const material = W.get('materials', dispatch.mid);
+    openModal(modalShell('✍️ 单条电子签字确认', `
+      <p style="margin-bottom:10px">物料：<b>${W.esc(material ? material.name : '?')}</b> · 数量 <b>${W.fmtQty(dispatch.qty)}</b> → ${W.esc(W.REGION_LABEL[dispatch.region] || dispatch.region)}<br><span class="muted">领用人 ${W.esc(dispatch.claimantName || '未指定')} · 隶属区域负责人 ${W.esc(dispatch.subordinateLeaderName || '未填写')} · 分发时间 ${W.esc(dispatch.at)} · 分发人 ${W.esc(dispatch.byWho)}</span></p>
+      <canvas id="sigCanvas" class="sigpad" width="560" height="200" style="width:100%"></canvas>
+      <div class="frow" style="margin-top:8px">
+        <label>电子签字人 *<input id="fSigner" value="${W.esc(W.me().name || '')}"></label>
+        <button class="btn sm" id="sigClear">清除重签</button>
+        <span class="muted" id="sigHint">请在上方白框内完成电子签名</span>
+      </div>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">确认电子签字</button>`), '900px');
+    const pad = initializeElectronicSignaturePad();
+    $('#fSave').onclick = () => {
+      const signer = $('#fSigner').value.trim();
+      if (!signer) { W.toast('请填写电子签字人'); return; }
+      const sigData = pad ? pad.getSignature() : '';
+      if (pad && !sigData) { W.toast('请先完成电子签名'); return; }
+      const sigAt = W.nowStr();
+      W.upsert('signoffs', { did, signer, sigData, sigAt }, `电子签字确认 ${W.REGION_LABEL[dispatch.region] || dispatch.region}：${signer}`);
+      closeModal(); W.renderAll(); W.toast('电子签字确认完成 ✓');
+    };
+  }
+
+  function batchSignForm(presetDids = []) {
+    const dispatches = presetDids
+      .map(did => W.get('dispatches', did))
+      .filter(dispatch => dispatch && !W.signoffOf(dispatch.id) && W.canConfirmDispatch(dispatch));
+    if (!dispatches.length) { W.toast('请先勾选当前有权电子签字的分发单'); return; }
+    const rows = dispatches.map(dispatch => {
+      const material = W.get('materials', dispatch.mid);
+      return `<tr><td><b>${W.esc(material ? material.name : '（已删物料）')}</b></td><td>${W.esc(W.REGION_LABEL[dispatch.region] || dispatch.region)}</td><td>${W.esc(dispatch.claimantName || '—')}</td><td>${W.esc(dispatch.subordinateLeaderName || dispatch.dept || '—')}</td><td class="num-cell">${W.fmtQty(dispatch.qty)}</td><td>${W.esc(dispatch.at)}</td></tr>`;
+    }).join('');
+    openModal(modalShell('✍️ 批量电子签字确认', `
+      <p>共选择 <b>${dispatches.length}</b> 条分发单。一次电子签名将分别写入每条分发记录。</p>
+      <div class="twrap" style="max-height:260px"><table><thead><tr><th>物料</th><th>分发区域</th><th>领用人</th><th>隶属区域负责人</th><th>分发数量</th><th>分发时间</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <canvas id="sigCanvas" class="sigpad" width="760" height="200" style="width:100%;margin-top:12px"></canvas>
+      <div class="frow" style="margin-top:8px">
+        <label>电子签字人 *<input id="fSigner" value="${W.esc(W.me().name || '')}"></label>
+        <button class="btn sm" id="sigClear">清除重签</button>
+        <span class="muted" id="sigHint">请在上方白框内完成电子签名</span>
+      </div>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量确认电子签字</button>`), '1100px');
+    const pad = initializeElectronicSignaturePad();
+    $('#fSave').onclick = () => {
+      const signer = $('#fSigner').value.trim();
+      if (!signer) { W.toast('请填写电子签字人'); return; }
+      const sigData = pad ? pad.getSignature() : '';
+      if (pad && !sigData) { W.toast('请先完成电子签名'); return; }
+      const sigAt = W.nowStr();
+      for (const dispatch of dispatches) {
+        W.upsert('signoffs', { did: dispatch.id, signer, sigData, sigAt }, `批量电子签字确认 ${W.REGION_LABEL[dispatch.region] || dispatch.region}：${signer}`);
+      }
+      closeModal(); W.renderAll(); W.toast(`已完成 ${dispatches.length} 条批量电子签字`);
+    };
   }
 
   /* ================= 查询 / 操作日志 ================= */
@@ -2351,7 +2411,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.26服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.27服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -3134,7 +3194,7 @@
       { name: '成员名单', rows: [['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.role, W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、'), member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
       { name: '申领台账', rows: [['申领日期', '存货编码', '存货名称', '规格型号', '请购来源', '申领数量', '已到货', '状态', '用途说明', '使用去向', '申请部门', '申请人', '指定审核人', '指定核准人', '审批模式', '实际审核人', '实际核准人'], ...L('purchases').sort((a, b) => String(a.date).localeCompare(String(b.date))).map(p => { const mt = G('materials', p.mid); return [p.date, mt ? mt.code : '', matName(p.mid), mt ? mt.spec : '', W.purchaseRequestSource(p), p.qty, W.fmtQty(W.arrivalsOf(p.id).reduce((s, a) => s + W.num(a.arrQty), 0)), W.purchaseStatus(p), p.purpose, p.dest, p.dept || '', p.by, p.reviewerName || '', p.approverName || '', W.APPROVAL_MODE_LABELS[p.approvalMode] || '', p.reviewedBy || '', p.approvedBy || '']; })] },
       { name: '到货签收', rows: [['到货日期', '存货编码', '存货名称', '到货数量', '签收状态', '实收数量', '签收人', '签收时间'], ...L('arrivals').sort((a, b) => String(a.arrDate).localeCompare(String(b.arrDate))).map(a => { const rc = W.receiptOf(a.id); const mt = G('materials', a.mid); return [a.arrDate, mt ? mt.code : '', matName(a.mid), a.arrQty, rc ? '已签收' : '待签收', rc ? rc.recvQty : '', rc ? rc.recvBy : '', rc ? rc.recvAt : '']; })] },
-      { name: '分发领用', rows: [['分发时间', '存货编码', '存货名称', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '签名时间'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); return [d.at, mt ? mt.code : '', matName(d.mid), W.REGION_LABEL[d.region] || d.region, d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '']; })] },
+      { name: '分发领用', rows: [['分发时间', '存货编码', '存货名称', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '电子签名时间'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); return [d.at, mt ? mt.code : '', matName(d.mid), W.REGION_LABEL[d.region] || d.region, d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '']; })] },
       { name: '操作日志', rows: [['时间', '操作人', '动作', '对象', '详情'], ...L('logs').sort((a, b) => a.ts - b.ts).map(l => [new Date(l.ts).toLocaleString('zh-CN'), l.by, l.action, l.entity, l.detail])] }
     ];
     try {
