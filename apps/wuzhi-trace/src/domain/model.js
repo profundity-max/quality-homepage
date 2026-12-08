@@ -17,7 +17,7 @@ const FIELDS = Object.freeze([
   'recvQty', 'recvBy', 'recvAt', 'region', 'at', 'byWho', 'did', 'signer',
   'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail',
   'subordinateLeaderName',
-  'username', 'enabled', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy',
+  'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy',
   'reviewedAt', 'reviewComment', 'approvedBy', 'approvedAt', 'approvalComment',
   'rejectedBy', 'rejectedAt', 'rejectionReason', 'claimantId', 'claimantName',
   'approvalMode', 'reviewerId', 'reviewerName', 'reviewerUsername',

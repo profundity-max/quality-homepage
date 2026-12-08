@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.25 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.26 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -521,7 +521,7 @@
     const trend = dashboardTrend(allRecords, { dimensions: FILTER.dashDims, project: FILTER.dashProject, stage: FILTER.dashStage }, trendStart, trendEnd);
     const metricHeaders = DASH_METRICS.map(metric => metric.label);
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.25 · 区域月度统计看板'],
+      ['物资申领与消耗追溯 V1.2.26 · 区域月度统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
       ['项目', FILTER.dashProject || '全部'], ['项目阶段', FILTER.dashStage || '全部'],
@@ -1530,10 +1530,11 @@
       const p = W.get('purchases', a.pid);
       const rc = W.receiptOf(a.id);
       const disp = W.dispatchedOf(a.id);
+      const available = rc ? Math.max(0, W.num(rc.recvQty) - disp) : 0;
       const recvTag = rc ? `<span class="tag green">已签收 ${W.fmtQty(rc.recvQty)}</span>` : `<span class="tag yellow">待签收</span>`;
-      return `<tr><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
+      return `<tr><td><label class="batch-check" title="选择后批量操作"><input type="checkbox" data-receipt-pick="${a.id}" data-has-receipt="${rc ? '1' : '0'}" data-available="${available}" aria-label="选择${W.esc(mt ? mt.name : '到货记录')}"></label></td><td>${W.esc(a.arrDate)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${p ? W.esc(p.date) + ' 申领' + W.fmtQty(p.qty) : '—'}</td>${arrivalContextCells(p)}<td>${W.fmtQty(a.arrQty)}</td><td>${W.fmtQty(disp)}</td><td>${recvTag}<br><span class="muted">${rc ? W.esc(rc.recvBy) + ' ' + W.esc(rc.recvAt || '') : ''}</span></td>
         <td>${editable && !rc ? `<button class="btn sm pri" data-recv="${a.id}">签收</button> ` : ''}${editable ? `<button class="btn sm" data-edit="${a.id}">编辑</button> <button class="btn sm danger" data-del="${a.id}">删除</button>` : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="11" class="empty">暂无到货记录</td></tr>`;
+    }).join('') || `<tr><td colspan="12" class="empty">暂无到货记录</td></tr>`;
     pane.innerHTML = `<div class="card"><h3>📌 已核准待关联到货
       <span class="sp muted">审批完成后自动带出，可勾选多条批量登记到货</span>
       ${editable ? '<button class="btn sm" id="btnBatchArrival" disabled>批量登记到货 <span id="arrivalPickCount">0</span></button>' : ''}
@@ -1543,9 +1544,11 @@
       <span class="sp">
         <input type="month" id="arrMonth" value="${month === 'all' ? W.thisMonth() : month}">
         <button class="btn sm" id="arrAll">全部月份</button>
+        ${editable ? '<button class="btn sm" id="btnBatchReceipt" disabled>批量签收 <span id="receiptPickCount">0</span></button>' : ''}
+        ${editable ? '<button class="btn sm" id="btnBatchDispatch" disabled>批量下发 <span id="dispatchPickCount">0</span></button>' : ''}
         ${editable ? '<button class="btn pri sm" id="btnAddArrival">＋ 到货登记</button>' : ''}
       </span></h3>
-      <div class="twrap"><table><thead><tr><th>到货日期</th><th>物料</th><th>关联申领</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <div class="twrap"><table><thead><tr><th><input type="checkbox" id="receiptSelectAll" aria-label="全选到货签收记录"></th><th>到货日期</th><th>物料</th><th>关联申领</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>到货数量</th><th>已分发</th><th>签收状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#arrMonth').onchange = e => { FILTER.arr = e.target.value || 'all'; W.renderAll(); };
     $('#arrAll').onclick = () => { FILTER.arr = 'all'; W.renderAll(); };
     const add = $('#btnAddArrival');
@@ -1572,6 +1575,36 @@
     arrivalPicks.forEach(input => { input.onchange = refreshArrivalPicks; });
     refreshArrivalPicks();
     if (batchArrivalButton) batchArrivalButton.onclick = () => batchArrivalForm(selectedArrivalPids());
+    const receiptPicks = [...pane.querySelectorAll('[data-receipt-pick]')];
+    const receiptSelectAll = $('#receiptSelectAll');
+    const selectedReceiptRecords = () => receiptPicks.filter(input => input.checked).map(input => ({
+      id: input.dataset.receiptPick,
+      hasReceipt: input.dataset.hasReceipt === '1',
+      available: W.num(input.dataset.available)
+    }));
+    const refreshReceiptPicks = () => {
+      const selected = selectedReceiptRecords();
+      const count = selected.length;
+      const receiptCount = selected.filter(item => !item.hasReceipt).length;
+      const dispatchCount = selected.filter(item => item.hasReceipt && item.available > 0).length;
+      if ($('#receiptPickCount')) $('#receiptPickCount').textContent = String(count);
+      if ($('#dispatchPickCount')) $('#dispatchPickCount').textContent = String(dispatchCount);
+      if ($('#btnBatchReceipt')) $('#btnBatchReceipt').disabled = receiptCount === 0;
+      if ($('#btnBatchDispatch')) $('#btnBatchDispatch').disabled = dispatchCount === 0;
+      if (receiptSelectAll) {
+        receiptSelectAll.disabled = receiptPicks.length === 0;
+        receiptSelectAll.checked = count > 0 && count === receiptPicks.length;
+        receiptSelectAll.indeterminate = count > 0 && count < receiptPicks.length;
+      }
+    };
+    if (receiptSelectAll) receiptSelectAll.onchange = () => {
+      receiptPicks.forEach(input => { input.checked = receiptSelectAll.checked; });
+      refreshReceiptPicks();
+    };
+    receiptPicks.forEach(input => { input.onchange = refreshReceiptPicks; });
+    refreshReceiptPicks();
+    if ($('#btnBatchReceipt')) $('#btnBatchReceipt').onclick = () => batchReceiptForm(selectedReceiptRecords().filter(item => !item.hasReceipt).map(item => item.id));
+    if ($('#btnBatchDispatch')) $('#btnBatchDispatch').onclick = () => dispatchForm(null, selectedReceiptRecords().filter(item => item.hasReceipt && item.available > 0).map(item => item.id));
     pane.querySelectorAll('[data-arrival-link]').forEach(button => button.onclick = () => arrivalForm(null, button.dataset.arrivalLink));
     pane.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => arrivalForm(b.dataset.edit));
     pane.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
@@ -1668,6 +1701,36 @@
       closeModal(); W.renderAll(); W.toast(`已批量登记 ${selected.length} 条到货记录`);
     };
   }
+  function batchReceiptForm(presetAids = []) {
+    const arrivals = presetAids
+      .map(aid => W.get('arrivals', aid))
+      .filter(arrival => arrival && !W.receiptOf(arrival.id));
+    if (!arrivals.length) { W.toast('请先勾选待签收的到货记录'); return; }
+    const rows = arrivals.map(arrival => {
+      const material = W.get('materials', arrival.mid);
+      return `<tr><td><b>${W.esc(material ? material.name : '（已删物料）')}</b>${material && material.spec ? '<br><span class="muted">' + W.esc(material.spec) + '</span>' : ''}</td><td>${W.esc(arrival.arrDate)}</td><td class="num-cell">${W.fmtQty(arrival.arrQty)}</td><td><input type="number" min="0" max="${W.num(arrival.arrQty)}" step="any" value="${W.num(arrival.arrQty)}" data-receipt-qty="${arrival.id}" data-receipt-max="${W.num(arrival.arrQty)}" aria-label="${W.esc(material ? material.name : '物料')}实收数量"></td></tr>`;
+    }).join('');
+    openModal(modalShell('✍️ 批量实收签收', `
+      <p>签收人：<b>${W.esc(W.me().name || '—')}</b>。系统将按当前时间分别为每条到货记录生成签收结果。</p>
+      <div class="twrap" style="max-height:420px"><table><thead><tr><th>物料</th><th>到货日期</th><th>到货数量</th><th>实收数量</th></tr></thead><tbody>${rows}</tbody></table></div>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量确认签收</button>`), '1000px');
+    $('#fSave').onclick = () => {
+      const values = [...document.querySelectorAll('#modalBox [data-receipt-qty]')].map(input => ({
+        aid: input.dataset.receiptQty,
+        qty: W.num(input.value),
+        max: W.num(input.dataset.receiptMax)
+      }));
+      for (const item of values) {
+        if (item.qty <= 0) { W.toast('每项实收数量必须大于 0'); return; }
+        if (item.qty > item.max) { W.toast('实收数量不能超过到货数量'); return; }
+      }
+      const recvBy = W.me().name || '—';
+      for (const item of values) {
+        W.upsert('receipts', { aid: item.aid, recvQty: item.qty, recvBy, recvAt: W.nowStr() }, `批量签收 ${W.fmtQty(item.qty)}`);
+      }
+      closeModal(); W.renderAll(); W.toast(`已完成 ${values.length} 条批量签收`);
+    };
+  }
   function recvForm(aid) {
     const a = W.get('arrivals', aid);
     const mt = W.get('materials', a.mid);
@@ -1732,8 +1795,12 @@
     const members = W.membersForRegion(region);
     return members.map(member => `<option value="${member.id}" ${selectedId === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role)}）</option>`).join('');
   }
-  function dispatchForm(id) {
-    if (id) W.markEdit('dispatches', id);
+  function dispatchForm(id, presetAids = []) {
+    if (id) return dispatchEditForm(id);
+    return dispatchBatchForm(presetAids);
+  }
+  function dispatchEditForm(id) {
+    W.markEdit('dispatches', id);
     const d = id ? W.get('dispatches', id) : { aid: '', region: W.REGIONS[0] || '', dept: '', subordinateLeaderName: '', qty: '', at: W.nowStr(), claimantId: '', claimantName: '' };
     const arrivals = W.list('arrivals')
       .filter(a => W.receiptOf(a.id))
@@ -1792,6 +1859,94 @@
         claimantId: claimant.id, claimantName: claimant.name
       }, `下发 ${W.REGION_LABEL[region]} ${claimant.name} ${W.fmtQty(qty)}`);
       closeModal(); W.toast('已下发，等待领用人签字确认');
+    };
+  }
+
+
+  function dispatchBatchForm(presetAids = []) {
+    const initialRegion = W.REGIONS[0] || '';
+    const selectedPreset = new Set(presetAids);
+    const arrivals = W.list('arrivals')
+      .map(arrival => {
+        const receipt = W.receiptOf(arrival.id);
+        return receipt ? { arrival, receipt, available: Math.max(0, W.num(receipt.recvQty) - W.dispatchedOf(arrival.id)) } : null;
+      })
+      .filter(item => item && item.available > 0)
+      .sort((a, b) => String(b.arrival.arrDate).localeCompare(String(a.arrival.arrDate)));
+    if (!arrivals.length) { W.toast('没有可下发的已签收物料，请先完成到货签收'); return; }
+    if (!W.membersForRegion(initialRegion).length) { W.toast('当前区域没有可用的领用人，请先维护成员名单'); return; }
+    const rows = arrivals.map(({ arrival, receipt, available }) => {
+      const material = W.get('materials', arrival.mid);
+      const purchase = arrival.pid ? W.get('purchases', arrival.pid) : null;
+      const [requestUnit, project, projectStage, stationLocation] = arrivalPurchaseContext(purchase).map(([, value]) => value);
+      const checked = selectedPreset.has(arrival.id);
+      return `<tr><td><input type="checkbox" data-dispatch-pick="${arrival.id}" data-available="${available}" ${checked ? 'checked' : ''} aria-label="选择${W.esc(material ? material.name : '物料')}下发"></td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b><br><span class="muted">${W.esc(arrival.arrDate)} · 已签收 ${W.fmtQty(receipt.recvQty)} · 已发 ${W.fmtQty(W.dispatchedOf(arrival.id))}</span></td><td>${W.esc(requestUnit)}</td><td>${W.esc(project)}</td><td>${W.esc(projectStage)}</td><td>${W.esc(stationLocation)}</td><td class="num-cell"><b>${W.fmtQty(available)}</b></td><td><input type="number" min="0" max="${available}" step="any" value="${available}" data-dispatch-qty="${arrival.id}" data-dispatch-available="${available}" ${checked ? '' : 'disabled'} aria-label="${W.esc(material ? material.name : '物料')}本次下发数量"></td></tr>`;
+    }).join('');
+    openModal(modalShell('📤 批量物料下发', `
+      <div class="frow">
+        <label>分发区域 *<select id="fDispatchRegion">${W.REGIONS.map(region => `<option value="${region}" ${region === initialRegion ? 'selected' : ''}>${W.REGION_LABEL[region]}</option>`).join('')}</select></label>
+        <label>领用人 *<select id="fDispatchClaimant">${claimantOptions(initialRegion, '')}</select></label>
+        <label>隶属区域负责人<input id="fDispatchLeader" placeholder="可手动输入姓名"></label>
+        <label>分发时间<input id="fDispatchAt" value="${W.esc(W.nowStr())}"></label>
+      </div>
+      <div class="batch-bar"><span class="batch-title">选择物料</span><span class="batch-count" id="dispatchBatchCount">已选 0 项</span><button class="btn sm" type="button" id="dispatchBatchAll">全选</button></div>
+      <div class="twrap" style="max-height:440px"><table class="dispatch-batch-table"><thead><tr><th><input type="checkbox" id="dispatchBatchSelectAll" aria-label="全选可下发物料"></th><th>物料 / 签收信息</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>可发数量</th><th>本次数量</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted">每项物料会分别生成独立分发记录，并保留对应申领、到货和签收追溯关系；勾选后自动带出对应申领字段。</p>
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量下发</button>`), '1250px');
+    const picks = [...document.querySelectorAll('#modalBox [data-dispatch-pick]')];
+    const refreshPicks = () => {
+      let count = 0;
+      picks.forEach(pick => {
+        const qty = document.querySelector(`#modalBox [data-dispatch-qty="${pick.dataset.dispatchPick}"]`);
+        if (qty) qty.disabled = !pick.checked;
+        if (pick.checked) count += 1;
+      });
+      $('#dispatchBatchCount').textContent = `已选 ${count} 项`;
+      const all = $('#dispatchBatchSelectAll');
+      all.checked = count > 0 && count === picks.length;
+      all.indeterminate = count > 0 && count < picks.length;
+    };
+    picks.forEach(pick => { pick.onchange = refreshPicks; });
+    $('#dispatchBatchSelectAll').onchange = event => {
+      picks.forEach(pick => { pick.checked = event.target.checked; });
+      refreshPicks();
+    };
+    $('#dispatchBatchAll').onclick = () => {
+      picks.forEach(pick => { pick.checked = true; });
+      refreshPicks();
+    };
+    refreshPicks();
+    $('#fDispatchRegion').onchange = event => {
+      $('#fDispatchClaimant').innerHTML = claimantOptions(event.target.value, '');
+      if (!W.membersForRegion(event.target.value).length) W.toast('该区域尚未配置区域领用人');
+    };
+    $('#fSave').onclick = () => {
+      const region = $('#fDispatchRegion').value;
+      const claimant = W.memberById($('#fDispatchClaimant').value);
+      if (!claimant) { W.toast('请选择领用人'); return; }
+      const selected = [...document.querySelectorAll('#modalBox [data-dispatch-pick]:checked')].map(pick => {
+        const qtyInput = document.querySelector(`#modalBox [data-dispatch-qty="${pick.dataset.dispatchPick}"]`);
+        return {
+          aid: pick.dataset.dispatchPick,
+          available: W.num(pick.dataset.available),
+          qty: W.num(qtyInput && qtyInput.value)
+        };
+      });
+      if (!selected.length) { W.toast('请至少勾选一项物料'); return; }
+      for (const item of selected) {
+        if (item.qty <= 0) { W.toast('每项下发数量必须大于 0'); return; }
+        if (item.qty > item.available) { W.toast('本次下发数量不能超过可发数量'); return; }
+      }
+      const at = $('#fDispatchAt').value || W.nowStr();
+      const subordinateLeaderName = $('#fDispatchLeader').value.trim();
+      for (const item of selected) {
+        const arrival = W.get('arrivals', item.aid);
+        W.upsert('dispatches', {
+          aid: item.aid, mid: arrival ? arrival.mid : '', region, dept: claimant.dept || '', subordinateLeaderName,
+          qty: item.qty, at, byWho: W.me().name || '—', claimantId: claimant.id, claimantName: claimant.name
+        }, `批量下发 ${W.REGION_LABEL[region] || region} ${claimant.name} ${W.fmtQty(item.qty)}`);
+      }
+      closeModal(); W.renderAll(); W.toast(`已完成 ${selected.length} 项物料批量下发`);
     };
   }
 
@@ -1994,11 +2149,12 @@
     }
     const memberRows = members.map(x => {
       const supervisor = x.supervisorId ? W.memberById(x.supervisorId) : null;
-      return `<tr><td>${W.esc(x.name)}</td><td>${W.esc(x.username || '—')}</td><td>${W.esc(x.dept || '—')}</td><td>${W.esc(x.role)}</td><td>${x.region ? W.esc(W.REGION_LABEL[x.region] || x.region) : '—'}</td><td>${W.esc(supervisor ? supervisor.name : '—')}</td><td>${x.enabled === false ? '<span class="tag gray">停用</span>' : '<span class="tag green">启用</span>'}</td><td>${W.esc(x.by)}</td>${canManageMembers ? `<td><button class="btn sm" data-editmem="${x.id}">编辑</button> <button class="btn sm danger" data-delmem="${x.id}">删除</button></td>` : ''}</tr>`;
+      const regions = W.memberRegions(x).map(region => W.REGION_LABEL[region] || region).join('、');
+      return `<tr><td>${W.esc(x.name)}</td><td>${W.esc(x.username || '—')}</td><td>${W.esc(x.dept || '—')}</td><td>${W.esc(x.role)}</td><td>${regions ? W.esc(regions) : '—'}</td><td>${W.esc(supervisor ? supervisor.name : '—')}</td><td>${x.enabled === false ? '<span class="tag gray">停用</span>' : '<span class="tag green">启用</span>'}</td><td>${W.esc(x.by)}</td>${canManageMembers ? `<td><button class="btn sm" data-editmem="${x.id}">编辑</button> <button class="btn sm danger" data-delmem="${x.id}">删除</button></td>` : ''}</tr>`;
     }).join('') || `<tr><td colspan="9" class="empty">暂无成员${canManageMembers ? '，点击「添加成员」' : ''}</td></tr>`;
     pane.innerHTML = `
       <div class="card"><h3>👤 我的身份</h3>
-        <p>当前：<b>${W.esc(m.name || '未设置')}</b> · ${W.esc(m.role || '—')}${m.dept ? ' · ' + W.esc(m.dept) : ''}${m.region ? ' · ' + W.esc(W.REGION_LABEL[m.region]) : ''} <button class="btn sm" id="btnMe">切换身份</button></p>
+        <p>当前：<b>${W.esc(m.name || '未设置')}</b> · ${W.esc(m.role || '—')}${m.dept ? ' · ' + W.esc(m.dept) : ''}${W.memberRegions(m).length ? ' · ' + W.esc(W.memberRegions(m).map(region => W.REGION_LABEL[region] || region).join('、')) : ''} <button class="btn sm" id="btnMe">切换身份</button></p>
       </div>
       <div class="card"><h3>👥 成员名单 <span class="sp">${canManageMembers ? '<button class="btn pri sm" id="btnAddMember">＋ 添加成员</button>' : '<span class="muted">仅系统管理员可维护</span>'}</span></h3>
         <div class="twrap"><table><thead><tr><th>姓名</th><th>品集账号</th><th>部门</th><th>角色</th><th>区域</th><th>上级</th><th>状态</th><th>录入人</th>${canManageMembers ? '<th>操作</th>' : ''}</tr></thead><tbody>${memberRows}</tbody></table></div></div>
@@ -2195,7 +2351,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.25服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.26服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -2344,9 +2500,15 @@
       name: '', username: '', role: '区域领用人', region: '', dept: '', enabled: true,
       supervisorId: '', approvalMode: '', reviewerId: '', approverId: ''
     };
-    function supervisors(region, selected) {
-      return W.supervisorsForRegion(region).filter(member => member.id !== id)
-        .map(member => `<option value="${member.id}" ${selected === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(W.REGION_LABEL[member.region] || member.region)}）</option>`).join('');
+    const selectedRegions = W.memberRegions(x);
+    function supervisorCovers(member, regions) {
+      const own = W.memberRegions(member);
+      return regions.length > 0 && regions.every(region => own.includes(region));
+    }
+    function supervisors(regions, selected) {
+      return W.list('members').filter(member => member.enabled !== false && member.role === '区域领用人' && member.id !== id && supervisorCovers(member, regions))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        .map(member => `<option value="${member.id}" ${selected === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、')}）</option>`).join('');
     }
     function reviewerOptions(selected) {
       return W.list('members').filter(member => member.enabled !== false && member.role === '审核员')
@@ -2364,26 +2526,26 @@
         <label>品集账号<input id="fUsername" value="${W.esc(x.username || '')}" placeholder="用于匹配品集登录账号"></label>
         <label>部门<select id="fDept"><option value="">— 未选择 —</option>${W.DEPTS.map(d0 => `<option ${x.dept === d0 ? 'selected' : ''}>${W.esc(d0)}</option>`).join('')}</select></label>
         <label>角色<select id="fRole">${W.ROLES.map(r => `<option ${x.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
-        <label>区域<select id="fRegion"><option value=""></option>${W.REGIONS.map(r => `<option value="${r}" ${x.region === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
+        <label class="member-region-select">区域（可多选）<select id="fRegions" multiple size="5">${W.REGIONS.map(r => `<option value="${r}" ${selectedRegions.includes(r) ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
         <label>状态<select id="fEnabled"><option value="true" ${x.enabled !== false ? 'selected' : ''}>启用</option><option value="false" ${x.enabled === false ? 'selected' : ''}>停用</option></select></label>
-        <label id="supervisorRow">上级区域领用人 *<select id="fSupervisor"><option value="">— 请选择 —</option>${supervisors(x.region, x.supervisorId)}</select></label>
+        <label id="supervisorRow">上级区域领用人 *<select id="fSupervisor"><option value="">— 请选择 —</option>${supervisors(selectedRegions, x.supervisorId)}</select></label>
       </div>
       <div class="frow" style="margin-top:10px">
         <label>审批模式<select id="fApprovalMode"><option value="">— 未配置（不可提交申领）—</option>${Object.entries(W.APPROVAL_MODE_LABELS).map(([value, label]) => `<option value="${value}" ${x.approvalMode === value ? 'selected' : ''}>${W.esc(label)}</option>`).join('')}</select></label>
         <label id="reviewerRow">指定审核人<select id="fReviewer"><option value="">— 请选择审核员 —</option>${reviewerOptions(x.reviewerId)}</select></label>
         <label id="approverRow">指定核准人<select id="fApprover"><option value="">— 请选择核准员 —</option>${approverOptions(x.approverId)}</select></label>
       </div>
-      <p class="muted">审批路由以本表为准：两级审批会先到指定审核人，再到指定核准人；直接核准会跳过审核；仅审核在审核通过后完成。审核员和核准员不绑定区域；区域领用人负责本区域确认；隶属区域领用人必须指定同区域的区域领用人作为上级。</p>
+      <p class="muted">审批路由以本表为准：两级审批会先到指定审核人，再到指定核准人；直接核准会跳过审核；仅审核在审核通过后完成。区域支持多选；隶属区域领用人必须选择能覆盖本人全部区域的区域领用人作为上级。</p>
     `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`));
     function refreshSupervisor() {
       const role = $('#fRole').value;
-      const region = $('#fRegion').value;
+      const regions = [...$('#fRegions').selectedOptions].map(option => option.value);
       const subordinate = role === '隶属区域领用人';
       $('#supervisorRow').style.display = subordinate ? '' : 'none';
-      if (subordinate) $('#fSupervisor').innerHTML = `<option value="">— 请选择 —</option>${supervisors(region, '')}`;
+      if (subordinate) $('#fSupervisor').innerHTML = `<option value="">— 请选择 —</option>${supervisors(regions, '')}`;
     }
     $('#fRole').onchange = refreshSupervisor;
-    $('#fRegion').onchange = refreshSupervisor;
+    $('#fRegions').onchange = refreshSupervisor;
     function refreshApprovalRoute() {
       const mode = $('#fApprovalMode').value;
       const needsReviewer = mode === W.APPROVAL_MODE_TWO_STEP || mode === W.APPROVAL_MODE_REVIEW_ONLY;
@@ -2397,19 +2559,20 @@
     $('#fSave').onclick = () => {
       const name = $('#fName').value.trim();
       const role = $('#fRole').value;
-      const region = $('#fRegion').value;
+      const regions = [...$('#fRegions').selectedOptions].map(option => option.value);
+      const region = regions[0] || '';
       const supervisorId = role === '隶属区域领用人' ? $('#fSupervisor').value : '';
       const approvalMode = $('#fApprovalMode').value;
       const reviewerId = approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_REVIEW_ONLY ? $('#fReviewer').value : '';
       const approverId = approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_DIRECT_APPROVE ? $('#fApprover').value : '';
       if (!name) { W.toast('姓名必填'); return; }
-      if (['区域领用人', '隶属区域领用人'].includes(role) && !region) { W.toast('该角色必须选择所属区域'); return; }
+      if (['区域领用人', '隶属区域领用人'].includes(role) && !regions.length) { W.toast('该角色必须至少选择一个所属区域'); return; }
       if (role === '隶属区域领用人' && !supervisorId) { W.toast('请选择上级区域领用人'); return; }
       if (approvalMode && !reviewerId && !approverId) { W.toast('请为审批模式选择对应审批人'); return; }
       if ((approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_REVIEW_ONLY) && !reviewerId) { W.toast('请选择指定审核人'); return; }
       if ((approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_DIRECT_APPROVE) && !approverId) { W.toast('请选择指定核准人'); return; }
       W.upsert('members', {
-        id, name, username: $('#fUsername').value.trim().toLowerCase(), role, region,
+        id, name, username: $('#fUsername').value.trim().toLowerCase(), role, region, regions,
         dept: $('#fDept').value, supervisorId, enabled: $('#fEnabled').value === 'true',
         approvalMode, reviewerId, approverId
       }, `成员：${name}（${role}）`);
@@ -2674,6 +2837,9 @@
       || W.REGIONS.find(id => norm(W.REGION_LABEL[id] || id).includes(norm(value)))
       || '';
   }
+  function normalizeImportedRegions(raw) {
+    return [...new Set(String(raw || '').split(/[,，、;；/|]+/).map(normalizeImportedRegion).filter(Boolean))];
+  }
   function importedEnabled(raw) {
     const value = String(raw || '').trim();
     if (!value) return true;
@@ -2743,8 +2909,9 @@
     for (const item of parsed) {
       try {
         if (!item.role) throw new Error(`业务角色「${item.roleRaw || '空'}」无效`);
-        item.region = normalizeImportedRegion(item.regionRaw);
-        if (['区域领用人', '隶属区域领用人'].includes(item.role) && !item.region) {
+        item.regions = normalizeImportedRegions(item.regionRaw);
+        item.region = item.regions[0] || '';
+        if (['区域领用人', '隶属区域领用人'].includes(item.role) && !item.regions.length) {
           throw new Error(`区域「${item.regionRaw || '空'}」无效`);
         }
         if (item.role === '隶属区域领用人') { subordinates.push(item); continue; }
@@ -2757,6 +2924,7 @@
           username: item.username,
           role: item.role,
           region: item.region,
+          regions: item.regions,
           dept: item.dept,
           supervisorId: '',
           enabled: item.enabled,
@@ -2776,8 +2944,8 @@
           member.role === '区域领用人'
           && member.enabled !== false
           && String(member.name || '').trim() === item.supervisorName
-          && String(member.region || '') === item.region);
-        if (!supervisor) throw new Error(`上级区域领用人「${item.supervisorName || '空'}」不存在或不属于同一区域`);
+          && item.regions.every(region => W.memberRegions(member).includes(region)));
+        if (!supervisor) throw new Error(`上级区域领用人「${item.supervisorName || '空'}」不存在或未覆盖本人全部区域`);
         const existing = W.list('members').find(member =>
           (item.username && String(member.username || '').toLowerCase() === item.username)
           || (!item.username && String(member.name || '').trim() === item.name));
@@ -2787,6 +2955,7 @@
           username: item.username,
           role: item.role,
           region: item.region,
+          regions: item.regions,
           dept: item.dept,
           supervisorId: supervisor.id,
           enabled: item.enabled,
@@ -2962,7 +3131,7 @@
     const matName = id => { const m = G('materials', id); return m ? m.name : ''; };
     const sheets = [
       { name: '物料档案', rows: [['存货编码', '存货名称', '规格型号', '单位', '物品分类', '安全库存', '描述/备注'], ...L('materials').map(m => [m.code, m.name, m.spec, m.unit, m.category, m.safe, m.note])] },
-      { name: '成员名单', rows: [['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.role, W.REGION_LABEL[member.region] || member.region || '', member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
+      { name: '成员名单', rows: [['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.role, W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、'), member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
       { name: '申领台账', rows: [['申领日期', '存货编码', '存货名称', '规格型号', '请购来源', '申领数量', '已到货', '状态', '用途说明', '使用去向', '申请部门', '申请人', '指定审核人', '指定核准人', '审批模式', '实际审核人', '实际核准人'], ...L('purchases').sort((a, b) => String(a.date).localeCompare(String(b.date))).map(p => { const mt = G('materials', p.mid); return [p.date, mt ? mt.code : '', matName(p.mid), mt ? mt.spec : '', W.purchaseRequestSource(p), p.qty, W.fmtQty(W.arrivalsOf(p.id).reduce((s, a) => s + W.num(a.arrQty), 0)), W.purchaseStatus(p), p.purpose, p.dest, p.dept || '', p.by, p.reviewerName || '', p.approverName || '', W.APPROVAL_MODE_LABELS[p.approvalMode] || '', p.reviewedBy || '', p.approvedBy || '']; })] },
       { name: '到货签收', rows: [['到货日期', '存货编码', '存货名称', '到货数量', '签收状态', '实收数量', '签收人', '签收时间'], ...L('arrivals').sort((a, b) => String(a.arrDate).localeCompare(String(b.arrDate))).map(a => { const rc = W.receiptOf(a.id); const mt = G('materials', a.mid); return [a.arrDate, mt ? mt.code : '', matName(a.mid), a.arrQty, rc ? '已签收' : '待签收', rc ? rc.recvQty : '', rc ? rc.recvBy : '', rc ? rc.recvAt : '']; })] },
       { name: '分发领用', rows: [['分发时间', '存货编码', '存货名称', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '签名时间'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); return [d.at, mt ? mt.code : '', matName(d.mid), W.REGION_LABEL[d.region] || d.region, d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '']; })] },

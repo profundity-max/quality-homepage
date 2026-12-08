@@ -373,6 +373,14 @@ test('区域领用人不能跨区域签字，且签字人必须与品集身份�
   });
   assert.match(wrongRegion.join('\n'), /只能确认所属区域/);
 
+  const multiRegionLead = { ...areaLead, regions: ['IPQC2', 'IPQC3'] };
+  assert.deepEqual(validateMutation({
+    previousData: { tomb: {}, signoffs: {} },
+    nextData: { tomb: {}, signoffs: { s1: signoff } },
+    fullData: data,
+    who: multiRegionLead,
+  }), []);
+
   const area3 = { ...areaLead, region: 'IPQC3' };
   const wrongSigner = rec('s2', { did: 'd1', signer: '其他人' }, Date.now(), '领用人甲');
   const signerViolations = validateMutation({
@@ -456,7 +464,25 @@ test('成员名单仅系统管理员可维护，隶属领用人必须绑定同�
     fullData: data,
     who: systemAdmin,
   });
-  assert.match(invalidViolations.join('\n'), /上级必须属于同一区域/);
+  assert.match(invalidViolations.join('\n'), /全部区域必须由上级区域领用人覆盖/);
+
+  const multiLead = rec('m-multi-lead', {
+    name: '多区域负责人', username: 'multi.lead', role: '区域领用人',
+    region: 'IPQC2', regions: ['IPQC2', 'IPQC3'], enabled: true,
+  });
+  const multiSubordinate = rec('m-multi-sub', {
+    name: '多区域隶属领用人', username: 'multi.sub', role: '隶属区域领用人',
+    region: 'IPQC2', regions: ['IPQC2', 'IPQC3'], supervisorId: 'm-multi-lead', enabled: true,
+  });
+  const multiData = stateWith({
+    members: { ...members, 'm-multi-lead': multiLead, 'm-multi-sub': multiSubordinate },
+  }).data;
+  assert.deepEqual(validateMutation({
+    previousData: { tomb: {}, members: { ...members, 'm-multi-lead': multiLead } },
+    nextData: { tomb: {}, members: { ...members, 'm-multi-lead': multiLead, 'm-multi-sub': multiSubordinate } },
+    fullData: multiData,
+    who: systemAdmin,
+  }), []);
 });
 
 test('成员审批路由必须引用启用且角色匹配的审核人与核准人', () => {

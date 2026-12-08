@@ -59,6 +59,13 @@ function isEnabledMember(record) {
   return Boolean(record) && record.enabled !== false;
 }
 
+function memberRegions(member) {
+  if (!member) return [];
+  const list = Array.isArray(member.regions) ? member.regions : [];
+  const fallback = member.region ? [member.region] : [];
+  return [...new Set([...list, ...fallback].map((item) => String(item || '').trim()).filter(Boolean))];
+}
+
 function findMember(fullData, id, name) {
   const members = (fullData && fullData.members) || {};
   if (id && members[id]) return members[id];
@@ -252,7 +259,8 @@ function canOperateFlow(who) {
 
 function canSignForDispatch(who, dispatch) {
   if (!who || !dispatch || !AREA_ROLES.has(who.role)) return false;
-  if (!who.region || String(dispatch.region || '') !== String(who.region)) return false;
+  const regions = memberRegions(who);
+  if (!regions.length || !regions.includes(String(dispatch.region || ''))) return false;
   if (who.role === '区域领用人') return true;
   return Boolean(
     (who.memberId && dispatch.claimantId === who.memberId)
@@ -498,7 +506,7 @@ function validatePermissions({ previousData, nextData, fullData, who }) {
           violations.push(`signoffs/${id}：只有区域领用人可以执行领用签字`);
           continue;
         }
-        if (!who.region) {
+        if (!memberRegions(who).length) {
           violations.push('当前账号尚未在成员名单中配置所属区域，不能执行领用签字');
           continue;
         }
@@ -562,7 +570,8 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
     if (!String(after.name || '').trim()) violations.push('成员姓名不能为空');
     const role = String(after.role || '');
     if (!VALID_MEMBER_ROLES.has(role)) violations.push('成员角色无效');
-    if (AREA_ROLES.has(role) && !String(after.region || '').trim()) {
+    const regions = memberRegions(after);
+    if (AREA_ROLES.has(role) && !regions.length) {
       violations.push(`${role}必须配置所属区域`);
     }
     if (role === '隶属区域领用人') {
@@ -571,8 +580,8 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
         : null;
       if (!supervisor || supervisor.role !== '区域领用人' || supervisor.enabled === false) {
         violations.push('隶属区域领用人必须指定有效的区域领用人作为上级');
-      } else if (String(supervisor.region || '') !== String(after.region || '')) {
-        violations.push('隶属区域领用人与其上级必须属于同一区域');
+      } else if (!regions.every((region) => memberRegions(supervisor).includes(region))) {
+        violations.push('隶属区域领用人的全部区域必须由上级区域领用人覆盖');
       } else if (supervisor.id === after.id) {
         violations.push('成员不能将自己设为上级');
       }
@@ -709,7 +718,7 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
         if (!AREA_ROLES.has(String(claimant.role || ''))) {
           violations.push('分发领用人必须是区域领用人或隶属区域领用人');
         }
-        if (String(claimant.region || '') !== String(after.region || '')) {
+        if (!memberRegions(claimant).includes(String(after.region || ''))) {
           violations.push('分发领用人与分发区域不一致');
         }
       }

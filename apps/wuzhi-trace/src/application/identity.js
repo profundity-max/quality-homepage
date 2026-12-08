@@ -77,6 +77,13 @@ function findMember(data, username, name) {
   );
 }
 
+function memberRegions(member) {
+  if (!member) return [];
+  const list = Array.isArray(member.regions) ? member.regions : [];
+  const fallback = member.region ? [member.region] : [];
+  return [...new Set([...list, ...fallback].map((item) => String(item || '').trim()).filter(Boolean))];
+}
+
 function memberIdentityFields(data, member) {
   if (!member) {
     return {
@@ -91,6 +98,7 @@ function memberIdentityFields(data, member) {
     : null;
   return {
     memberMatched: true,
+    regions: memberRegions(member),
     dept: String(member.dept || ''),
     supervisorName: supervisor ? String(supervisor.name || '') : '',
     supervisorUsername: supervisor ? String(supervisor.username || '') : '',
@@ -130,7 +138,8 @@ function resolveQnexusIdentity(request, data, adminNames = DEFAULT_SYSTEM_ADMIN_
     username,
     name,
     role: memberRole || mappedRole,
-    region: member ? String(member.region || '') : '',
+    region: member ? (memberRegions(member)[0] || '') : '',
+    regions: member ? memberRegions(member) : [],
     memberId: member ? member.id : '',
     supervisorId: member ? String(member.supervisorId || '') : '',
     ...memberIdentityFields(data, member),
@@ -180,7 +189,8 @@ function resolveStandaloneIdentity(
     username,
     name,
     role,
-    region: member ? String(member.region || '') : requestedRegion,
+    region: member ? (memberRegions(member)[0] || '') : requestedRegion,
+    regions: member ? memberRegions(member) : (requestedRegion ? [requestedRegion] : []),
     memberId: member ? member.id : '',
     supervisorId: member ? String(member.supervisorId || '') : '',
     ...memberIdentityFields(data, member),
@@ -196,6 +206,7 @@ function publicIdentity(who) {
     username: who.username || '',
     role: who.role,
     region: who.region || '',
+    regions: Array.isArray(who.regions) ? who.regions : [],
     memberId: who.memberId || '',
     supervisorId: who.supervisorId || '',
     dept: who.dept || '',

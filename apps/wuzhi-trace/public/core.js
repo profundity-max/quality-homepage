@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.25 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.26 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -6,7 +6,7 @@ window.WZ = (function () {
   const FIELDS = ['name', 'spec', 'unit', 'safe', 'note', 'code', 'category', 'mid', 'qty', 'date', 'purpose', 'dest', 'dept',
     'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'region', 'at', 'byWho',
     'did', 'signer', 'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail', 'subordinateLeaderName',
-    'username', 'enabled', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
+    'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
     'reviewComment', 'approvedBy', 'approvedAt', 'approvalComment', 'rejectedBy',
     'rejectedAt', 'rejectionReason', 'claimantId', 'claimantName', 'approvalMode',
     'reviewerId', 'reviewerName', 'reviewerUsername', 'approverId', 'approverName',
@@ -750,9 +750,11 @@ window.WZ = (function () {
   function loadMe() { try { ME = JSON.parse(localStorage.getItem(ME_KEY) || '{}') || {}; } catch (e) { ME = {}; } }
   function saveMe() { try { localStorage.setItem(ME_KEY, JSON.stringify(ME)); } catch (e) { } }
   function me() { return ME; }
-  function setMe(name, role, region) {
+  function setMe(name, role, region, regions) {
     if (SYNC.authMode === 'qnexus') return;
-    ME = { name: String(name || ''), role: String(role || ''), region: region || '' };
+    const list = Array.isArray(regions) ? regions.map(item => String(item || '').trim()).filter(Boolean) : [];
+    if (!list.length && region) list.push(String(region));
+    ME = { name: String(name || ''), role: String(role || ''), region: list[0] || '', regions: [...new Set(list)] };
     saveMe(); renderAll();
   }
   function applyServerIdentity(payload) {
@@ -770,6 +772,7 @@ window.WZ = (function () {
       name: String(user.name || user.username || ''),
       role: String(user.role || ''),
       region: String(user.region || ''),
+      regions: Array.isArray(user.regions) ? user.regions.map(item => String(item || '').trim()).filter(Boolean) : [],
       username: String(user.username || ''),
       memberId: String(user.memberId || ''),
       supervisorId: String(user.supervisorId || ''),
@@ -879,7 +882,8 @@ window.WZ = (function () {
   function canConfirmDispatch(d) {
     if (!d || !canConfirm()) return false;
     if (SYNC.admin) return true;
-    if (!ME.region || String(d.region || '') !== String(ME.region)) return false;
+    const regions = memberRegions(ME);
+    if (!regions.length || !regions.includes(String(d.region || ''))) return false;
     if (ME.role === '区域领用人') return true;
     return Boolean((ME.memberId && d.claimantId === ME.memberId) || (ME.name && d.claimantName === ME.name));
   }
@@ -945,11 +949,16 @@ window.WZ = (function () {
     ]);
   }
   function memberById(id) { return id ? get('members', id) : null; }
+  function memberRegions(member) {
+    const list = Array.isArray(member && member.regions) ? member.regions : [];
+    const fallback = member && member.region ? [member.region] : [];
+    return [...new Set([...list, ...fallback].map(item => String(item || '').trim()).filter(Boolean))];
+  }
   function membersForRegion(region) {
-    return list('members').filter(member => member.enabled !== false && (!region || String(member.region || '') === String(region)) && AREA_ROLES.includes(member.role));
+    return list('members').filter(member => member.enabled !== false && (!region || memberRegions(member).includes(String(region))) && AREA_ROLES.includes(member.role));
   }
   function supervisorsForRegion(region) {
-    return list('members').filter(member => member.enabled !== false && member.role === '区域领用人' && String(member.region || '') === String(region));
+    return list('members').filter(member => member.enabled !== false && member.role === '区域领用人' && (!region || memberRegions(member).includes(String(region))));
   }
   function roleCapabilities() {
     return {
@@ -1003,7 +1012,7 @@ window.WZ = (function () {
     const me0 = String(ME.name || '').trim();
     if (String(rec.by || '').trim() === me0) return true;
     if (coll === 'dispatches') {
-      if (!ME.region || String(rec.region || '') !== String(ME.region)) return false;
+      if (!memberRegions(ME).includes(String(rec.region || ''))) return false;
       if (ME.role === '区域领用人') return true;
       return Boolean((ME.memberId && rec.claimantId === ME.memberId) || (me0 && rec.claimantName === me0));
     }
@@ -1865,7 +1874,7 @@ window.WZ = (function () {
     pullStore, pushStore, pushPending, startAutoSync, stopAutoSync, shareUrl,
     flushOps, scheduleFlush, pendingOps: () => opCount(),
     scopeInfo, scopeLabel, adminKeyHint, normKey, verifyAdminKey, setShowAll, inScope, canOperateRec, teamStats,
-    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, membersForRegion, supervisorsForRegion,
+    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, supervisorsForRegion,
     syncBundleText, syncBundleName, syncMergeText, syncCounts, getLastExportAt, markExported, recTouchTs,
     stockOf, burnRateOf, daysLeftOf, alertLevel, purchaseStatus, docStatus, pendingDocs, monthSummary,
     arrivalsOf, dispatchesOf, receiptOf, signoffOf, dispatchedOf,
