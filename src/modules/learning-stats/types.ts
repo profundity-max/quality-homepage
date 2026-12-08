@@ -1,3 +1,5 @@
+import type { CenterActivityKind } from "@/db/schema";
+
 export type StatsFilter = {
   period?: string;
   from?: string;
@@ -7,6 +9,7 @@ export type StatsFilter = {
   userId?: string;
   articleId?: string;
   templateId?: string;
+  centerTarget?: string;
   page?: string;
 };
 export type PersonStats = {
@@ -25,6 +28,11 @@ export type PersonStats = {
   logins: number;
   lastLoginAt: Date | null;
   lastActiveAt: Date | null;
+  learningCenterVisits: number | null;
+  applicationCenterVisits: number | null;
+  courseOpens: number | null;
+  courseCompletions: number | null;
+  applicationLaunches: number | null;
 };
 export type ArticleStats = {
   id: string;
@@ -47,6 +55,18 @@ export type TemplateStats = {
 export type LearningReport = {
   range: { start: Date; end: Date; from: string; to: string };
   collectedSince: Date | null;
+  centerCollectedSince: Date | null;
+  centers: {
+    learningVisits: number | null;
+    applicationVisits: number | null;
+    learners: number | null;
+    courseOpens: number | null;
+    courseCompletions: number | null;
+    applicationUsers: number | null;
+    applicationLaunches: number | null;
+    courses: CenterTargetStats[];
+    applications: CenterTargetStats[];
+  };
   people: PersonStats[];
   articles: ArticleStats[];
   templates: TemplateStats[];
@@ -60,6 +80,8 @@ export type LearningReport = {
   };
   trend: {
     day: string;
+    courseOpens: number | null;
+    applicationLaunches: number | null;
     activeUsers: number;
     visits: number;
     activeSeconds: number | null;
@@ -71,6 +93,15 @@ export type LearningReport = {
     totalReads: number;
     totalDownloads: number;
     totalLogins: number;
+    totalCenterEvents: number;
+    centerEvents: {
+      id: string;
+      name: string;
+      kind: CenterActivityKind;
+      title: string;
+      version: string;
+      occurredAt: Date;
+    }[];
     reads: {
       id: string;
       userId: string;
@@ -96,5 +127,13 @@ export type LearningReport = {
 
 export type PeopleReport = Pick<
   LearningReport,
-  "range" | "collectedSince" | "people"
+  "range" | "collectedSince" | "centerCollectedSince" | "people"
 >;
+
+type CenterTargetStats = {
+  target: string;
+  title: string;
+  opens: number;
+  people: number;
+  completions: number;
+};

@@ -1,3 +1,4 @@
+import { CenterActivityTracker } from "@/ui/center-activity-tracker";
 import Link from "next/link";
 import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 
@@ -13,6 +14,7 @@ export default async function AppsPage() {
 
   return (
     <PortalShell currentPath="/apps">
+      <CenterActivityTracker kind="application-center" />
       <main id="main-content" tabIndex={-1} className={styles.layout}>
         <header className={styles.pageHeader}>
           <div>
@@ -40,6 +42,11 @@ export default async function AppsPage() {
                 <Link
                   className={styles.appCard}
                   href={application.href}
+                  prefetch={
+                    application.href === application.runtimeHref
+                      ? false
+                      : undefined
+                  }
                   aria-label={`${application.name}：${application.summary}`}
                 >
                   <div className={styles.cardTopline}>

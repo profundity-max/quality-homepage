@@ -1,3 +1,4 @@
+import { CenterActivityTracker } from "@/ui/center-activity-tracker";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -61,12 +62,21 @@ export default async function LearningPage({
             anchors={anchors}
           />
         ) : (
-          <CoursePlayer
-            course={course}
-            reference={reference}
-            anchors={anchors}
-            storageKey={`qnexus:learning:${session.member.id}:${stableId}:${course.id}:${course.version}`}
-          />
+          <>
+            <CenterActivityTracker
+              key={stableId}
+              kind="course-open"
+              target={stableId}
+              version={course.version}
+            />
+            <CoursePlayer
+              activityTarget={stableId}
+              course={course}
+              reference={reference}
+              anchors={anchors}
+              storageKey={`qnexus:learning:${session.member.id}:${stableId}:${course.id}:${course.version}`}
+            />
+          </>
         )}
       </main>
     </PortalShell>

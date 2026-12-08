@@ -363,3 +363,127 @@
     padding: 10px 14px;
   }
 }
+
+.tabs {
+  flex-wrap: wrap;
+}
+.metric small {
+  color: var(--color-text-secondary);
+}
+.dashboardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.chartControl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+}
+.chartControl select {
+  padding: 8px;
+  border: 1px solid var(--color-divider);
+  border-radius: 6px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+}
+.trend {
+  margin: 14px 0 4px;
+}
+.plot {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: 8px;
+  height: 160px;
+}
+.plotScale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.plotBars {
+  display: flex;
+  border-bottom: 1px solid var(--color-divider);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(25% - 1px),
+    var(--color-divider) calc(25% - 1px) 25%
+  );
+}
+.plotBars > span {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.plotBars i {
+  position: absolute;
+  bottom: 0;
+  left: 12%;
+  right: 12%;
+  background: var(--color-link);
+  border-radius: 2px 2px 0 0;
+}
+.plotBars i.unmeasured {
+  inset: 0;
+  background: var(--color-surface-muted);
+  opacity: 0.65;
+}
+.plotDates {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 0 calc(3rem + 8px);
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+.trendTable summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.ranking {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ranking li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 12px;
+}
+.rankTrack {
+  grid-column: 1 / -1;
+  background: var(--color-surface-muted);
+  border-radius: 9px;
+  height: 7px;
+  overflow: hidden;
+}
+.rankTrack i {
+  display: block;
+  height: 100%;
+  background: var(--color-link);
+  border-radius: inherit;
+}
+.followup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+@media (max-width: 760px) {
+  .dashboardGrid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .tabs a {
+    padding-inline: 12px;
+  }
+}

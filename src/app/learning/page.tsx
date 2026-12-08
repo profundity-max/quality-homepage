@@ -1,3 +1,4 @@
+import { CenterActivityTracker } from "@/ui/center-activity-tracker";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
@@ -31,6 +32,7 @@ export default async function LearningCenterPage() {
 
   return (
     <PortalShell currentPath="/learning">
+      <CenterActivityTracker kind="learning-center" />
       <main id="main-content" tabIndex={-1} className={styles.shell}>
         <section className={styles.panel}>
           <h1>学习中心</h1>

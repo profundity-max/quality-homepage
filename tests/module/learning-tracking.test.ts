@@ -172,11 +172,16 @@ test("four nine-second reads settle on pause and qualify at 36 seconds without r
       .activeSeconds,
   ).toBe(36);
 });
-test("repeated migrations preserve the original reading collection start", async () => {
+test("repeated migrations preserve article and center collection start dates", async () => {
   const c = createDatabaseClient(db);
-  const [first] = await c.select().from(learningStatsConfig);
+  const first = await c
+    .select()
+    .from(learningStatsConfig)
+    .orderBy(learningStatsConfig.key);
   await migrate(db);
-  expect(await c.select().from(learningStatsConfig)).toEqual([first]);
+  expect(
+    await c.select().from(learningStatsConfig).orderBy(learningStatsConfig.key),
+  ).toEqual(first);
 });
 test("a stop crossing the visit boundary settles its existing session without creating a new one", async () => {
   const s = service();

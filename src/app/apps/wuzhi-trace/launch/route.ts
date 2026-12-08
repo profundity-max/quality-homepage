@@ -1,3 +1,4 @@
+import { recordApplicationLaunch } from "@/modules/learning-stats/center-activity";
 import { NextResponse } from "next/server";
 
 import {
@@ -65,6 +66,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
     const target = new URL("/wz/__qnexus_entry", resolvePortalOrigin(request));
     target.searchParams.set("token", token);
+    await recordApplicationLaunch(request, session, "wuzhi-trace");
     return new NextResponse(null, {
       status: 302,
       headers: {

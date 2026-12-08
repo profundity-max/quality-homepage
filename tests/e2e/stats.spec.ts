@@ -41,7 +41,7 @@ test("administrator can explore overview, people, content and filtered details",
     page.getByText("实名学习记录保留两年", { exact: false }),
   ).toBeVisible();
   await expect(
-    page.locator("summary").filter({ hasText: "每日参与趋势" }),
+    page.getByRole("heading", { name: "每日参与趋势" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "人员", exact: true }).click();
   await expect(page).toHaveURL(/view=people/);
@@ -143,6 +143,61 @@ test("invalid custom date ranges show a repairable filter instead of a server er
   await page.getByRole("button", { name: "应用筛选", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(
-    page.locator("summary").filter({ hasText: "每日参与趋势" }),
+    page.getByRole("heading", { name: "每日参与趋势" }),
   ).toBeVisible();
+});
+
+test("live center visits and an application launch appear in the dashboard", async ({
+  page,
+}) => {
+  await login(page, "columnadmin", "column admin secure password");
+  const hasCourse = process.env.Q_NEXUS_RCA_FIXTURE === "1";
+  const paths = [
+    "/learning",
+    ...(hasCourse ? ["/articles/article-3f3ed646/learn"] : []),
+    "/apps",
+  ];
+  for (const path of paths) {
+    const activity = page.waitForResponse((response) =>
+      response.url().endsWith("/api/stats/center-activity"),
+    );
+    expect((await page.goto(path))?.status()).toBe(200);
+    expect((await activity).status()).toBe(204);
+  }
+  expect((await page.request.get("/apps/bof-boxplot/run")).status()).toBe(200);
+  await page.goto("/manage/stats");
+  await page.getByLabel("趋势指标").selectOption("applicationLaunches");
+  await expect(
+    page.getByRole("img", { name: /应用启动每日柱状图/ }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "学习与应用", exact: true }).click();
+  const details = page.getByRole("region", {
+    name: "学习与应用明细",
+    exact: true,
+  });
+  await expect(
+    details.getByRole("cell", { name: "访问学习中心" }).first(),
+  ).toBeVisible();
+  await expect(
+    details.getByRole("cell", { name: "访问应用中心" }).first(),
+  ).toBeVisible();
+  if (hasCourse) {
+    await expect(
+      details.getByRole("cell", { name: "打开课程" }).first(),
+    ).toBeVisible();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page
+    .getByRole("region", { name: "应用统计", exact: true })
+    .getByRole("link", { name: "BOF 箱线图与散点图" })
+    .click();
+  await expect(
+    details.getByRole("cell", { name: "启动应用" }).first(),
+  ).toBeVisible();
+  await expect(details.getByRole("cell", { name: "访问学习中心" })).toHaveCount(
+    0,
+  );
 });

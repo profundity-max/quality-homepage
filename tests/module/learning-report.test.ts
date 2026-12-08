@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { PGlite } from "@electric-sql/pglite";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -8,8 +9,10 @@ import {
   articleReadEvents,
   articles,
   identityAuditEvents,
+  learningStatsConfig,
 } from "@/db/schema";
 import { createLearningReportService } from "@/modules/learning-stats/report";
+import { recordCenterActivity } from "@/modules/learning-stats/center-activity";
 import { resolveStatsRange } from "@/modules/learning-stats/period";
 const now = new Date("2026-10-20T10:00:00Z");
 let database: PGlite;
@@ -515,6 +518,8 @@ test("cross-midnight qualification and ticks reconcile with details without addi
       visits: 0,
       activeSeconds: 30,
       downloads: 0,
+      courseOpens: 0,
+      applicationLaunches: 0,
     },
   ]);
   expect(report.people.find((p) => p.id === reader)).toMatchObject({
@@ -556,6 +561,7 @@ test("people-only report agrees with the full report without loading article or 
   expect(people).toEqual({
     range: full.range,
     collectedSince: full.collectedSince,
+    centerCollectedSince: full.centerCollectedSince,
     people: full.people,
   });
   expect(people.people[0].logins).toBe(1);
@@ -567,4 +573,65 @@ test("people-only report agrees with the full report without loading article or 
       .map(([sql]) => sql)
       .some((s) => /from "articles"|from "templates"/.test(s)),
   ).toBe(false);
+});
+
+test("center metrics count real activity, deduplicate course completions and exclude test accounts", async () => {
+  const service = createLearningReportService(database);
+  const client = createDatabaseClient(database);
+  const collected = new Date();
+  await client
+    .update(learningStatsConfig)
+    .set({ startedAt: collected })
+    .where(eq(learningStatsConfig.key, "center_activity_started_at"));
+  await client
+    .update(users)
+    .set({ excludeFromLearningStats: true })
+    .where(eq(users.id, admin));
+  const course = "article-3f3ed646";
+  const eventId = randomUUID();
+  await recordCenterActivity(database, reader, "learning-center", "", eventId);
+  await recordCenterActivity(database, reader, "learning-center", "", eventId);
+  await recordCenterActivity(database, reader, "course-open", course);
+  await recordCenterActivity(database, reader, "course-complete", course);
+  await recordCenterActivity(database, reader, "course-complete", course);
+  await recordCenterActivity(
+    database,
+    reader,
+    "application-launch",
+    "bof-boxplot",
+  );
+  await recordCenterActivity(
+    database,
+    admin,
+    "application-launch",
+    "bof-boxplot",
+  );
+  const report = await service.getReport(
+    admin,
+    { centerTarget: course, userId: reader },
+    new Date(Date.now() + 1000),
+  );
+  expect(report.overview.activeUsers).toBe(1);
+  expect(report.centers).toMatchObject({
+    learningVisits: 1,
+    learners: 1,
+    courseCompletions: 1,
+    applicationLaunches: 1,
+    courses: [{ target: course, opens: 1, people: 1, completions: 1 }],
+  });
+  expect(report.details.centerEvents.map((event) => event.kind).sort()).toEqual(
+    ["course-complete", "course-open"],
+  );
+  expect(report.people).toHaveLength(1);
+  expect(report.people[0]).toMatchObject({
+    courseOpens: 1,
+    courseCompletions: 1,
+    applicationLaunches: 1,
+  });
+  const before = await service.getReport(
+    admin,
+    {},
+    new Date(collected.getTime() - 1000),
+  );
+  expect(before.centers.courseCompletions).toBeNull();
 });

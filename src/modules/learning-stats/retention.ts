@@ -5,6 +5,7 @@ import {
   searchEvents,
   templateDownloadEvents,
   learningReadTicks,
+  learningCenterEvents,
   learningReadSessions,
   learningReadingLeases,
 } from "@/db/schema";
@@ -47,6 +48,9 @@ export async function purgeExpiredStats(
     await tx
       .delete(learningReadingLeases)
       .where(lt(learningReadingLeases.lastHeartbeatAt, before));
+    await tx
+      .delete(learningCenterEvents)
+      .where(lt(learningCenterEvents.occurredAt, before));
     return {
       purgedReadEvents: reads.length,
       purgedSearchEvents: searches.length,

@@ -12,6 +12,7 @@ import {
   learningReadSessions,
   learningReadTicks,
   learningStatsConfig,
+  learningCenterEvents,
 } from "@/db/schema";
 import { resolveStatsRange, shanghaiDay } from "./period";
 import type {
@@ -33,6 +34,9 @@ const sorts = [
   "name",
   "lastLoginAt",
   "lastActiveAt",
+  "courseOpens",
+  "courseCompletions",
+  "applicationLaunches",
 ] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sum = <T>(rows: T[], value: (row: T) => number) =>
@@ -40,7 +44,10 @@ const sum = <T>(rows: T[], value: (row: T) => number) =>
 const distinct = <T>(rows: T[], value: (row: T) => string) =>
   new Set(rows.map(value)).size;
 const latest = (dates: Date[]) =>
-  dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null;
+  dates.reduce<Date | null>(
+    (last, date) => (!last || date > last ? date : last),
+    null,
+  );
 function groupBy<T>(rows: T[], key: (row: T) => string) {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
@@ -111,15 +118,13 @@ export function createLearningReportService(database: DatabaseConnection) {
       rawSessions,
       rawTicks,
       rawFavorites,
+      rawCenterEvents,
     ] = await Promise.all([
       client.select().from(users),
       scope === "full" ? client.select().from(articles) : Promise.resolve([]),
       scope === "full" ? client.select().from(templates) : Promise.resolve([]),
       client.select().from(templateVersions),
-      client
-        .select()
-        .from(learningStatsConfig)
-        .where(eq(learningStatsConfig.key, "reading_started_at")),
+      client.select().from(learningStatsConfig),
       client
         .select()
         .from(articleReadEvents)
@@ -171,6 +176,15 @@ export function createLearningReportService(database: DatabaseConnection) {
           ),
         ),
       client.select().from(articleFavorites),
+      client
+        .select()
+        .from(learningCenterEvents)
+        .where(
+          and(
+            gte(learningCenterEvents.occurredAt, start),
+            lt(learningCenterEvents.occurredAt, end),
+          ),
+        ),
     ]);
     const members = allUsers.filter(
       (u) =>
@@ -199,7 +213,17 @@ export function createLearningReportService(database: DatabaseConnection) {
     );
     const ticks = rawTicks.filter((t) => memberMap.has(t.userId));
     const favorites = rawFavorites.filter((f) => memberMap.has(f.userId));
-    const collectedSince = config[0]?.startedAt ?? null;
+    const collectedSince =
+      config.find((row) => row.key === "reading_started_at")?.startedAt ?? null;
+    const centerCollectedSince =
+      config.find((row) => row.key === "center_activity_started_at")
+        ?.startedAt ?? null;
+    const centerEvents = rawCenterEvents.filter((r) => memberMap.has(r.userId));
+    const centerMeasured =
+      centerCollectedSince !== null &&
+      end > start &&
+      end > centerCollectedSince;
+    const centerValue = (n: number) => (centerMeasured ? n : null);
     const collected = !!collectedSince && end > collectedSince && end > start;
     const value = (n: number): number | null => (collected ? n : null);
     const templateId = (versionId: string) =>
@@ -209,6 +233,10 @@ export function createLearningReportService(database: DatabaseConnection) {
       ...downloads.map((d) => ({ userId: d.userId, at: d.downloadedAt })),
       ...logins.map((l) => ({ userId: l.userId, at: l.occurredAt })),
       ...ticks.map((t) => ({ userId: t.userId, at: t.occurredAt })),
+      ...centerEvents.map((event) => ({
+        userId: event.userId,
+        at: event.occurredAt,
+      })),
     ];
     const readsByUser = groupBy(reads, (r) => r.userId);
     const downloadsByUser = groupBy(downloads, (r) => r.userId);
@@ -217,6 +245,7 @@ export function createLearningReportService(database: DatabaseConnection) {
     const ticksByUser = groupBy(ticks, (r) => r.userId);
     const activityByUser = groupBy(activity, (r) => r.userId);
     const favoritesByUser = groupBy(favorites, (r) => r.userId);
+    const centerByUser = groupBy(centerEvents, (event) => event.userId);
     const people: PersonStats[] = members.map((u) => {
       const rs = readsByUser.get(u.id) ?? [],
         ds = downloadsByUser.get(u.id) ?? [],
@@ -224,7 +253,24 @@ export function createLearningReportService(database: DatabaseConnection) {
         qs = qualifiedByUser.get(u.id) ?? [],
         ts = ticksByUser.get(u.id) ?? [],
         acts = activityByUser.get(u.id) ?? [];
+      const byKind = groupBy(
+        centerByUser.get(u.id) ?? [],
+        (event) => event.kind,
+      );
       return {
+        learningCenterVisits: centerValue(
+          byKind.get("learning-center")?.length ?? 0,
+        ),
+        applicationCenterVisits: centerValue(
+          byKind.get("application-center")?.length ?? 0,
+        ),
+        courseOpens: centerValue(byKind.get("course-open")?.length ?? 0),
+        courseCompletions: centerValue(
+          byKind.get("course-complete")?.length ?? 0,
+        ),
+        applicationLaunches: centerValue(
+          byKind.get("application-launch")?.length ?? 0,
+        ),
         id: u.id,
         username: u.username,
         name: u.displayName ?? u.username,
@@ -253,7 +299,8 @@ export function createLearningReportService(database: DatabaseConnection) {
       }
       return a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id);
     });
-    if (scope === "people") return { range, collectedSince, people };
+    if (scope === "people")
+      return { range, collectedSince, centerCollectedSince, people };
     const readsByArticle = groupBy(reads, (r) => r.articleId);
     const qualifiedByArticle = groupBy(qualified, (r) => r.articleId);
     const ticksByArticle = groupBy(ticks, (r) => r.articleId);
@@ -299,6 +346,9 @@ export function createLearningReportService(database: DatabaseConnection) {
     const downloadsByDay = groupBy(downloads, (d) =>
       shanghaiDay(d.downloadedAt),
     );
+    const centerByDay = groupBy(centerEvents, (event) =>
+      shanghaiDay(event.occurredAt),
+    );
     const trend: LearningReport["trend"] = [];
     for (
       let day = new Date(range.start);
@@ -307,8 +357,21 @@ export function createLearningReportService(database: DatabaseConnection) {
     ) {
       const key = shanghaiDay(day),
         ts = ticksByDay.get(key) ?? [];
+      const measured =
+        centerCollectedSince &&
+        day < end &&
+        day.getTime() + 86_400_000 >
+          Math.max(centerCollectedSince.getTime(), start.getTime());
+      const dayEvents = centerByDay.get(key) ?? [];
       trend.push({
         day: key,
+        courseOpens: measured
+          ? dayEvents.filter((event) => event.kind === "course-open").length
+          : null,
+        applicationLaunches: measured
+          ? dayEvents.filter((event) => event.kind === "application-launch")
+              .length
+          : null,
         activeUsers: distinct(activityByDay.get(key) ?? [], (a) => a.userId),
         visits: (readsByDay.get(key) ?? []).length,
         activeSeconds:
@@ -438,10 +501,70 @@ export function createLearningReportService(database: DatabaseConnection) {
           b.occurredAt.getTime() - a.occurredAt.getTime() ||
           b.id.localeCompare(a.id),
       );
+    const centerByKind = groupBy(centerEvents, (event) => event.kind);
+    const courseOpens = centerByKind.get("course-open") ?? [];
+    const completions = centerByKind.get("course-complete") ?? [];
+    const launches = centerByKind.get("application-launch") ?? [];
+    const summarizeTargets = (
+      opens: typeof centerEvents,
+      completed: typeof centerEvents,
+    ) =>
+      Array.from(
+        groupBy([...opens, ...completed], (event) => event.target),
+        ([target, rows]) => {
+          const opened = rows.filter(
+            (event) => event.kind !== "course-complete",
+          );
+          const latestEvent = rows.reduce((latest, event) =>
+            event.occurredAt > latest.occurredAt ? event : latest,
+          );
+          return {
+            target,
+            title: latestEvent.title,
+            opens: opened.length,
+            people: distinct(opened, (event) => event.userId),
+            completions: rows.length - opened.length,
+          };
+        },
+      ).sort(
+        (a, b) =>
+          b.people - a.people ||
+          b.opens - a.opens ||
+          a.title.localeCompare(b.title, "zh-CN"),
+      );
+    const detailedCenterEvents = centerEvents
+      .filter(
+        (event) =>
+          selected(event.userId) &&
+          (!filter.centerTarget || filter.centerTarget === event.target),
+      )
+      .sort(
+        (a, b) =>
+          b.occurredAt.getTime() - a.occurredAt.getTime() ||
+          a.id.localeCompare(b.id),
+      );
     const offset = (page - 1) * 25;
     return {
       range,
       collectedSince,
+      centerCollectedSince,
+      centers: {
+        learningVisits: centerValue(
+          centerByKind.get("learning-center")?.length ?? 0,
+        ),
+        applicationVisits: centerValue(
+          centerByKind.get("application-center")?.length ?? 0,
+        ),
+        learners: centerValue(distinct(courseOpens, (event) => event.userId)),
+        courseOpens: centerValue(courseOpens.length),
+        courseCompletions: centerValue(completions.length),
+        applicationUsers: centerValue(
+          distinct(launches, (event) => event.userId),
+        ),
+        applicationLaunches: centerValue(launches.length),
+        courses: summarizeTargets(courseOpens, completions),
+        applications: summarizeTargets(launches, []),
+      },
       people,
       articles: articleStats,
       templates: templateStats,
@@ -460,6 +583,13 @@ export function createLearningReportService(database: DatabaseConnection) {
         totalReads: detailedReads.length,
         totalDownloads: detailedDownloads.length,
         totalLogins: detailedLogins.length,
+        totalCenterEvents: detailedCenterEvents.length,
+        centerEvents: detailedCenterEvents
+          .slice(offset, offset + 25)
+          .map((event) => ({
+            ...event,
+            name: personName(event.userId),
+          })),
         reads: detailedReads.slice(offset, offset + 25),
         downloads: detailedDownloads.slice(offset, offset + 25),
         logins: detailedLogins.slice(offset, offset + 25),

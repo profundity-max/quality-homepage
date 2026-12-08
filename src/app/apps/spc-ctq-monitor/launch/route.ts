@@ -1,3 +1,4 @@
+import { recordApplicationLaunch } from "@/modules/learning-stats/center-activity";
 import { NextResponse } from "next/server";
 
 import { loginPath } from "../../../return-path";
@@ -11,7 +12,7 @@ const privateHeaders = {
   "X-Content-Type-Options": "nosniff",
 };
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
   const session = await getCurrentSession();
   if (!session) {
     return new NextResponse(null, {
@@ -29,6 +30,7 @@ export async function GET(): Promise<NextResponse> {
     });
   }
 
+  await recordApplicationLaunch(request, session, "spc-ctq-monitor");
   return new NextResponse(null, {
     status: 302,
     headers: {

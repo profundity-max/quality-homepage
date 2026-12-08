@@ -602,6 +602,36 @@ export const learningStatsConfig = pgTable("learning_stats_config", {
   key: text("key").primaryKey(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
 });
+export type CenterActivityKind =
+  | "learning-center"
+  | "application-center"
+  | "course-open"
+  | "course-complete"
+  | "application-launch";
+
+export const learningCenterEvents = pgTable(
+  "learning_center_events",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<CenterActivityKind>().notNull(),
+    target: text("target").notNull(),
+    title: text("title").notNull(),
+    version: text("version").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("learning_center_events_time_idx").on(table.occurredAt),
+    index("learning_center_events_user_idx").on(table.userId),
+    uniqueIndex("learning_center_course_completion_idx")
+      .on(table.userId, table.target, table.version)
+      .where(sql`${table.kind} = 'course-complete'`),
+  ],
+);
 export const learningReadSessions = pgTable(
   "learning_read_sessions",
   {

@@ -35,12 +35,16 @@ test("administrator reading is actually collected and exported through authentic
     .toBeGreaterThanOrEqual(7);
   expect(failures).toEqual([]);
   await page.goto("/manage/stats?view=people&q=columnadmin");
-  const row = page
-    .getByRole("region", { name: "人员统计", exact: true })
-    .locator("tbody tr")
-    .first();
-  expect(Number(await row.locator("td").nth(3).innerText())).toBeGreaterThan(0);
-  expect(await row.locator("td").nth(5).innerText()).not.toBe("0分0秒");
+  const table = page.getByRole("region", { name: "人员统计", exact: true });
+  const headers = await table.getByRole("columnheader").allTextContents();
+  const cells = table.locator("tbody tr").first().getByRole("cell");
+  const readCell = (header: string) => {
+    const index = headers.indexOf(header);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return cells.nth(index).innerText();
+  };
+  expect(Number(await readCell("有效阅读篇数"))).toBeGreaterThan(0);
+  expect(await readCell("活跃阅读时长")).not.toBe("0分0秒");
   const download = await page.request.get(
     "/api/stats/people-export?period=month&q=columnadmin",
   );

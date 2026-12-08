@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { sendCenterActivity } from "@/ui/center-activity-tracker";
 import type { Card, Course, Question } from "@/modules/learning/course";
 import {
   isVolatile,
@@ -601,11 +602,13 @@ function makeSteps(course: Course): Step[] {
 
 export function CoursePlayer({
   course,
+  activityTarget,
   storageKey,
   reference,
   anchors,
 }: {
   course: Course;
+  activityTarget: string;
   storageKey: string;
   reference: string;
   anchors: Record<number, string>;
@@ -633,7 +636,14 @@ export function CoursePlayer({
   const step = steps[index];
 
   function update(change: (state: Progress) => Progress) {
-    updateCourseProgress(storageKey, change);
+    let newlyCompleted = false;
+    updateCourseProgress(storageKey, (state) => {
+      const next = change(state);
+      newlyCompleted = !isComplete(state) && isComplete(next);
+      return next;
+    });
+    if (newlyCompleted)
+      sendCenterActivity("course-complete", activityTarget, course.version);
   }
 
   function go(id: string, completedCard?: string) {
@@ -682,20 +692,28 @@ export function CoursePlayer({
       ? moduleChecks.filter((question) => question.card === step.card.id)
       : [];
   const requiredCards = course.modules.flatMap((module) => module.cards);
-  const completedLessons = requiredCards.filter(
-    (card) =>
-      progress.completedCards?.includes(card.id) ||
-      moduleChecks.some(
-        (question) =>
-          question.card === card.id && progress.practice[question.id],
-      ),
-  ).length;
+  function completedCardCount(state: Progress) {
+    return requiredCards.filter(
+      (card) =>
+        state.completedCards?.includes(card.id) ||
+        moduleChecks.some(
+          (question) =>
+            question.card === card.id && state.practice[question.id],
+        ),
+    ).length;
+  }
+  function isComplete(state: Progress) {
+    if (!state.results.post) return false;
+    if (!selfStudy) return caseQuestions.every((q) => state.practice[q.id]);
+    return (
+      caseQuestions.every((q) => state.selfReviews?.[q.id]) &&
+      completedCardCount(state) === requiredCards.length
+    );
+  }
+  const completedLessons = completedCardCount(progress);
   const prerequisite =
     selfStudy || moduleChecks.every((q) => progress.practice[q.id]);
-  const courseCompleted =
-    done &&
-    Boolean(progress.results.post) &&
-    (!selfStudy || completedLessons === requiredCards.length);
+  const courseCompleted = isComplete(progress);
   const progressValue = selfStudy
     ? completedLessons +
       Number(done) +

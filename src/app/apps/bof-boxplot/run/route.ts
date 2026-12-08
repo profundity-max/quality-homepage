@@ -1,3 +1,4 @@
+import { recordApplicationLaunch } from "@/modules/learning-stats/center-activity";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -37,6 +38,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       path.join(process.cwd(), "app-assets", "bof-boxplot", "index.html"),
       "utf8",
     );
+    await recordApplicationLaunch(request, session, "bof-boxplot");
     return new NextResponse(html, {
       headers: {
         ...privateHeaders,

@@ -20,10 +20,16 @@ vi.mock("@/app/session", () => ({
       : null,
 }));
 
+vi.mock("@/modules/learning-stats/center-activity", () => ({
+  recordApplicationLaunch: vi.fn(),
+}));
+
+const request = new Request("http://localhost/apps/spc-ctq-monitor/launch");
+
 describe("SPC CTQ dashboard launch", () => {
   test("anonymous users are sent back through the portal login", async () => {
     context.signedIn = false;
-    const response = await launchApplication();
+    const response = await launchApplication(request);
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
       "/login?next=%2Fapps%2Fspc-ctq-monitor%2Flaunch",
@@ -32,7 +38,7 @@ describe("SPC CTQ dashboard launch", () => {
 
   test("signed-in users are redirected to the SPC CTQ dashboard", async () => {
     context.signedIn = true;
-    const response = await launchApplication();
+    const response = await launchApplication(request);
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
       "http://192.168.88.11:7777/ProcessSPCMonitor",

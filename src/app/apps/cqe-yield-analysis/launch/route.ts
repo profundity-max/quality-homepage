@@ -1,3 +1,4 @@
+import { recordApplicationLaunch } from "@/modules/learning-stats/center-activity";
 import { NextResponse } from "next/server";
 
 import {
@@ -78,6 +79,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     );
     target.searchParams.set("token", token);
     target.searchParams.set("next", "/yield-trend");
+    await recordApplicationLaunch(request, session, "cqe-yield-analysis");
     return new NextResponse(null, {
       status: 302,
       headers: {
