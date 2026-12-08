@@ -1,67 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import type { Card, Course, Question } from "@/modules/learning/course";
+import {
+  isVolatile,
+  updateCourseProgress,
+  useCourseProgress,
+  type Choice,
+  type Practice,
+  type Progress,
+} from "./course-progress";
 import styles from "./learning.module.css";
-
-type Choice = Record<string, number>;
-type Practice = { first: number; last: number; attempts: number };
-type Progress = {
-  step: string;
-  visited: string[];
-  practice: Record<string, Practice>;
-  drafts: { pre: Choice; post: Choice };
-  results: { pre?: Choice; post?: Choice };
-  writeUps?: Record<string, string>;
-  completedAt?: string;
-};
-
-const initial: Progress = {
-  step: "map",
-  visited: ["map"],
-  practice: {},
-  drafts: { pre: {}, post: {} },
-  results: {},
-};
-const changeEvent = "qnexus-course-progress";
-const volatile = new Map<string, string>();
-
-function read(key: string) {
-  if (volatile.has(key)) return volatile.get(key) ?? "";
-  try {
-    return localStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function decode(raw: string): Progress {
-  try {
-    const value = JSON.parse(raw);
-    if (
-      typeof value?.step === "string" &&
-      Array.isArray(value.visited) &&
-      value.practice &&
-      value.drafts?.pre &&
-      value.drafts?.post &&
-      value.results
-    )
-      return value;
-  } catch {
-    /* Start with an empty record when storage is unreadable. */
-  }
-  return initial;
-}
-
-function subscribe(listener: () => void) {
-  window.addEventListener("storage", listener);
-  window.addEventListener(changeEvent, listener);
-  return () => {
-    window.removeEventListener("storage", listener);
-    window.removeEventListener(changeEvent, listener);
-  };
-}
 
 function AnswerFeedback({
   question,
@@ -81,10 +31,23 @@ function AnswerFeedback({
       </p>
       <ul>
         {question.options.map((option, index) => (
-          <li key={option.label}>
+          <li
+            key={option.label}
+            className={
+              index === question.correct
+                ? styles.correctOption
+                : index === selected
+                  ? styles.wrongOption
+                  : undefined
+            }
+          >
             <strong>
               {index === question.correct ? "正确答案 · " : ""}
-              {index === selected ? "你的选择 · " : ""}
+              {index === selected
+                ? index === question.correct
+                  ? "你的选择 · "
+                  : "你的选择（错误） · "
+                : ""}
               {option.label}
             </strong>
             <p>
@@ -140,7 +103,7 @@ function PracticeQuestion({
   question: Question;
   progress?: Practice;
   commit: (answer: number) => void;
-  review: () => void;
+  review?: () => void;
   ready?: boolean;
 }) {
   const [answer, setAnswer] = useState<number>();
@@ -188,6 +151,63 @@ function PracticeQuestion({
             检验判断
           </button>
         </form>
+      )}
+    </>
+  );
+}
+
+function HandoffReview({
+  writeUp,
+  saved,
+  save,
+}: {
+  writeUp: NonNullable<Course["simulation"]["stages"][number]["writeUp"]>;
+  saved?: boolean[];
+  save: (answers: boolean[]) => void;
+}) {
+  const [answers, setAnswers] = useState(
+    saved?.map((value) => (value ? "yes" : "no")) ??
+      writeUp.checklist.map(() => ""),
+  );
+  return (
+    <>
+      <fieldset className={styles.rubric}>
+        <legend>对照记录逐项自评</legend>
+        {writeUp.checklist.map((item, index) => (
+          <label key={item}>
+            {item}
+            <select
+              value={answers[index]}
+              onChange={(event) => {
+                const value = event.target.value;
+                setAnswers((previous) =>
+                  previous.map((answer, i) => (i === index ? value : answer)),
+                );
+              }}
+            >
+              <option value="">请选择</option>
+              <option value="yes">已写清</option>
+              <option value="no">待补充</option>
+            </select>
+          </label>
+        ))}
+      </fieldset>
+      <button
+        type="button"
+        disabled={answers.some((answer) => !answer)}
+        onClick={() => save(answers.map((answer) => answer === "yes"))}
+      >
+        保存自评
+      </button>
+      {saved && (
+        <div className={styles.feedback} role="status">
+          <p>
+            已保存自评。{saved.filter((answer) => !answer).length} 项待补充。
+          </p>
+          <p>
+            <strong>参考交接</strong> {writeUp.example}
+          </p>
+        </div>
       )}
     </>
   );
@@ -324,12 +344,30 @@ function TeachingCard({
   reference,
   anchors,
   coverage,
+  collapseReferences,
 }: {
   card: Card;
   reference: string;
   anchors: Record<number, string>;
   coverage: Course["coverage"];
+  collapseReferences?: boolean;
 }) {
+  const references = (
+    <div className={styles.actions}>
+      {card.sections.map((section) => (
+        <Link
+          key={section}
+          href={
+            anchors[section] ? `${reference}#${anchors[section]}` : reference
+          }
+        >
+          原文{" "}
+          {coverage.find((entry) => entry.section === section)?.topic ??
+            `第 ${section} 节`}
+        </Link>
+      ))}
+    </div>
+  );
   return (
     <>
       <p className={styles.muted}>{card.kind} / 30–90 秒</p>
@@ -341,20 +379,14 @@ function TeachingCard({
           ))}
         </ol>
       )}
-      <div className={styles.actions}>
-        {card.sections.map((section) => (
-          <Link
-            key={section}
-            href={
-              anchors[section] ? `${reference}#${anchors[section]}` : reference
-            }
-          >
-            原文{" "}
-            {coverage.find((entry) => entry.section === section)?.topic ??
-              `第 ${section} 节`}
-          </Link>
-        ))}
-      </div>
+      {collapseReferences ? (
+        <details>
+          <summary>查阅相关原文章节</summary>
+          {references}
+        </details>
+      ) : (
+        references
+      )}
     </>
   );
 }
@@ -401,6 +433,7 @@ function CourseSummary({
       post[q.id] !== q.correct ? [[q, post[q.id]] as const] : [],
     ),
     ...practice.flatMap((q) =>
+      (!course.selfStudy || progress.practice[q.id]) &&
       progress.practice[q.id]?.first !== q.correct
         ? [[q, progress.practice[q.id]?.first] as const]
         : [],
@@ -413,13 +446,15 @@ function CourseSummary({
         当前结果记录课程内的判断表现。独立工作能力需要真实报告与现场证据另行评审。
       </p>
       <dl className={styles.metrics}>
-        <div>
-          <dt>首次前测</dt>
-          <dd>
-            {score(course.pre, progress.results.pre ?? {})} /{" "}
-            {course.pre.length}
-          </dd>
-        </div>
+        {course.pre.length > 0 && (
+          <div>
+            <dt>首次前测</dt>
+            <dd>
+              {score(course.pre, progress.results.pre ?? {})} /{" "}
+              {course.pre.length}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>首次后测</dt>
           <dd>
@@ -429,19 +464,31 @@ function CourseSummary({
         <div>
           <dt>练习首次判断</dt>
           <dd>
-            {first} / {practice.length}
+            {first} /{" "}
+            {course.selfStudy
+              ? practice.filter((q) => progress.practice[q.id]).length
+              : practice.length}
           </dd>
         </div>
       </dl>
-      <h3>各模块后测表现</h3>
+      <h3>{course.inlineChecks ? "各模块首次练习" : "各模块后测表现"}</h3>
       <ul>
         {course.modules.map((m) => {
-          const questions = course.post.filter(
-            (q) => q.objective === m.objective,
-          );
+          const questions = course.inlineChecks
+            ? m.checks
+            : course.post.filter((q) => q.objective === m.objective);
+          const correct = course.inlineChecks
+            ? questions.filter(
+                (q) => progress.practice[q.id]?.first === q.correct,
+              ).length
+            : score(questions, post);
           return (
             <li key={m.id}>
-              {m.title}　{score(questions, post)} / {questions.length}
+              {m.title}　
+              {course.selfStudy &&
+              !questions.some((q) => progress.practice[q.id])
+                ? "未作答"
+                : `${correct} / ${questions.length}`}
             </li>
           );
         })}
@@ -501,7 +548,9 @@ type Step =
 function makeSteps(course: Course): Step[] {
   return [
     { kind: "map", id: "map", title: "知识地图" },
-    { kind: "assessment", id: "pre", title: "前测" },
+    ...(course.pre.length
+      ? [{ kind: "assessment", id: "pre", title: "前测" } as const]
+      : []),
     { kind: "scenario", id: "scenario", title: "工程情景" },
     ...course.modules.flatMap<Step>((m) => [
       ...m.cards.flatMap<Step>((card) => [
@@ -518,16 +567,22 @@ function makeSteps(course: Course): Step[] {
             ]
           : []),
       ]),
-      ...m.checks.map(
-        (question) =>
-          ({
-            kind: "check",
-            id: question.id,
-            title: "随堂测验",
-            group: m.title,
-            question,
-          }) as const,
-      ),
+      ...m.checks
+        .filter(
+          (question) =>
+            !course.inlineChecks ||
+            !m.cards.some((card) => card.id === question.card),
+        )
+        .map(
+          (question) =>
+            ({
+              kind: "check",
+              id: question.id,
+              title: "随堂测验",
+              group: m.title,
+              question,
+            }) as const,
+        ),
     ]),
     ...course.simulation.stages.map(
       (stage, index) =>
@@ -555,37 +610,41 @@ export function CoursePlayer({
   reference: string;
   anchors: Record<number, string>;
 }) {
-  const raw = useSyncExternalStore(
-    subscribe,
-    () => read(storageKey),
-    () => "",
-  );
-  const progress = decode(raw);
+  const progress = useCourseProgress(storageKey);
+  const selfStudy = course.selfStudy === true;
   const [returnTo, setReturnTo] = useState<string>();
   const [resumeFrom, setResumeFrom] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const steps = makeSteps(course);
+  const caseQuestions = course.simulation.stages.map((s) => s.question);
+  const done = selfStudy
+    ? caseQuestions.every((q) => progress.selfReviews?.[q.id])
+    : caseQuestions.every((q) => progress.practice[q.id]);
+  function availablePosition(id: string) {
+    if (!selfStudy) return id;
+    if (!done && (id === "post" || id === "summary"))
+      return caseQuestions[0].id;
+    return steps.some((item) => item.id === id) ? id : caseQuestions[0].id;
+  }
   const index = Math.max(
     0,
-    steps.findIndex((item) => item.id === progress.step),
+    steps.findIndex((item) => item.id === availablePosition(progress.step)),
   );
   const step = steps[index];
 
   function update(change: (state: Progress) => Progress) {
-    const next = JSON.stringify(change(decode(read(storageKey))));
-    try {
-      localStorage.setItem(storageKey, next);
-      volatile.delete(storageKey);
-    } catch {
-      volatile.set(storageKey, next);
-    }
-    window.dispatchEvent(new Event(changeEvent));
+    updateCourseProgress(storageKey, change);
   }
 
-  function go(id: string) {
+  function go(id: string, completedCard?: string) {
     update((state) => ({
       ...state,
       step: id,
+      lastStep: selfStudy && id !== "map" ? id : state.lastStep,
+      completedCards:
+        completedCard && !state.completedCards?.includes(completedCard)
+          ? [...(state.completedCards ?? []), completedCard]
+          : state.completedCards,
       visited: state.visited.includes(id)
         ? state.visited
         : [...state.visited, id],
@@ -616,46 +675,90 @@ export function CoursePlayer({
   }
 
   const moduleChecks = course.modules.flatMap((m) => m.checks);
-  const caseQuestions = course.simulation.stages.map((s) => s.question);
-  const prerequisite = moduleChecks.every((q) => progress.practice[q.id]);
-  const done = caseQuestions.every((q) => progress.practice[q.id]);
+  const hasPre = course.pre.length > 0;
+  const canStudy = !hasPre || Boolean(progress.results.pre);
+  const checksOnCard =
+    course.inlineChecks && step.kind === "card"
+      ? moduleChecks.filter((question) => question.card === step.card.id)
+      : [];
+  const requiredCards = course.modules.flatMap((module) => module.cards);
+  const completedLessons = requiredCards.filter(
+    (card) =>
+      progress.completedCards?.includes(card.id) ||
+      moduleChecks.some(
+        (question) =>
+          question.card === card.id && progress.practice[question.id],
+      ),
+  ).length;
+  const prerequisite =
+    selfStudy || moduleChecks.every((q) => progress.practice[q.id]);
+  const courseCompleted =
+    done &&
+    Boolean(progress.results.post) &&
+    (!selfStudy || completedLessons === requiredCards.length);
+  const progressValue = selfStudy
+    ? completedLessons +
+      Number(done) +
+      Number(done && Boolean(progress.results.post))
+    : progress.visited.length;
+  const progressTotal = selfStudy ? requiredCards.length + 2 : steps.length;
+  const position =
+    progress.lastStep ?? progress.visited.findLast((id) => id !== "map");
+  const savedPosition =
+    selfStudy && position ? availablePosition(position) : resumeFrom;
   const mapLinks = [
     { id: "map", title: "知识地图", enabled: true },
-    { id: "pre", title: "前测", enabled: true },
+    ...(hasPre ? [{ id: "pre", title: "前测", enabled: true }] : []),
     {
       id: "scenario",
       title: "工程情景",
-      enabled: Boolean(progress.results.pre),
+      enabled: canStudy,
     },
-    ...course.modules.map((m) => ({
+    ...course.modules.map((m, index) => ({
       id: m.cards[0].id,
       title: m.title,
-      enabled: Boolean(progress.results.pre),
+      enabled:
+        canStudy &&
+        (selfStudy ||
+          !course.inlineChecks ||
+          course.modules
+            .slice(0, index)
+            .every((previous) =>
+              previous.checks.every(
+                (question) => progress.practice[question.id],
+              ),
+            )),
     })),
     {
       id: caseQuestions[0].id,
       title: "案例模拟",
-      enabled: Boolean(progress.results.pre) && prerequisite,
+      enabled: canStudy && prerequisite,
     },
     { id: "post", title: "后测", enabled: done },
     {
       id: "summary",
       title: "学习总结",
-      enabled: Boolean(progress.results.post),
+      enabled: Boolean(progress.results.post) && (!selfStudy || done),
     },
   ];
   const next = steps[index + 1];
   const advancing =
     Boolean(next) &&
+    (selfStudy ||
+      checksOnCard.every((question) => progress.practice[question.id])) &&
     (step.kind !== "assessment" || Boolean(progress.results[step.id])) &&
     (step.kind !== "check" || Boolean(progress.practice[step.question.id])) &&
     (step.kind !== "case" ||
-      Boolean(progress.practice[step.stage.question.id])) &&
+      (selfStudy
+        ? done
+        : Boolean(progress.practice[step.stage.question.id]))) &&
     (next?.kind !== "case" || prerequisite) &&
     (next?.id !== "post" || done);
   const title = step.kind === "map" ? course.title : step.title;
   const writeUp = step.kind === "case" ? step.stage.writeUp : undefined;
   const draft = progress.writeUps?.[step.id] ?? "";
+  const [openReviewFor, setOpenReviewFor] = useState<string>();
+  const savedReview = progress.selfReviews?.[step.id];
 
   return (
     <>
@@ -664,12 +767,13 @@ export function CoursePlayer({
           <p className={styles.courseName}>{course.title}</p>
           <p className={styles.muted}>{course.minutes}</p>
           <label htmlFor="learning-progress">
-            已到达 {progress.visited.length} / {steps.length} 步
+            {selfStudy ? "已完成" : "已到达"} {progressValue} / {progressTotal}{" "}
+            {selfStudy ? "项" : "步"}
           </label>
           <progress
             id="learning-progress"
-            value={progress.visited.length}
-            max={steps.length}
+            value={progressValue}
+            max={progressTotal}
           />
           <nav aria-label="课程导航">
             {mapLinks.map((item) => (
@@ -694,7 +798,9 @@ export function CoursePlayer({
             {"group" in step
               ? step.group
               : step.kind === "case"
-                ? `${course.simulation.title} / 阶段 ${step.index + 1} / ${caseQuestions.length}`
+                ? caseQuestions.length > 1
+                  ? `${course.simulation.title} / 阶段 ${step.index + 1} / ${caseQuestions.length}`
+                  : course.simulation.title
                 : step.kind === "map"
                   ? "知识地图"
                   : `课程第 ${index + 1} 步 / 共 ${steps.length} 步`}
@@ -709,13 +815,19 @@ export function CoursePlayer({
                 <button
                   type="button"
                   className={styles.primary}
-                  onClick={() => go(resumeFrom ?? "pre")}
+                  onClick={() =>
+                    go(savedPosition ?? (hasPre ? "pre" : "scenario"))
+                  }
                 >
-                  {resumeFrom
-                    ? "返回学习位置"
-                    : progress.results.pre
-                      ? "查看前测"
-                      : "开始前测"}
+                  {savedPosition
+                    ? selfStudy
+                      ? "继续学习"
+                      : "返回学习位置"
+                    : !hasPre
+                      ? "开始学习"
+                      : progress.results.pre
+                        ? "查看前测"
+                        : "开始前测"}
                 </button>
                 <KnowledgeMap course={course} />
                 <h2>学完后你可以</h2>
@@ -725,7 +837,7 @@ export function CoursePlayer({
                   ))}
                 </ul>
                 <p className={styles.muted}>
-                  {volatile.has(storageKey)
+                  {isVolatile(storageKey)
                     ? "浏览器储存受限，进度仅保留在当前页面。"
                     : "学习进度保存于当前账号和浏览器。"}
                 </p>
@@ -742,12 +854,23 @@ export function CoursePlayer({
               </>
             )}
             {step.kind === "card" && (
-              <TeachingCard
-                card={step.card}
-                reference={reference}
-                anchors={anchors}
-                coverage={course.coverage}
-              />
+              <>
+                <TeachingCard
+                  card={step.card}
+                  reference={reference}
+                  anchors={anchors}
+                  coverage={course.coverage}
+                  collapseReferences={course.inlineChecks}
+                />
+                {checksOnCard.map((question) => (
+                  <PracticeQuestion
+                    key={question.id}
+                    question={question}
+                    progress={progress.practice[question.id]}
+                    commit={(answer) => practice(question, answer)}
+                  />
+                ))}
+              </>
             )}
             {step.kind === "recall" && <Recall card={step.card} />}
             {step.kind === "check" && (
@@ -796,8 +919,17 @@ export function CoursePlayer({
                   <div className={styles.writeUp}>
                     <label htmlFor="case-write-up">{writeUp.prompt}</label>
                     <p className={styles.muted} id="case-write-up-help">
-                      请使用本案例的教学数据。草稿随学习进度保存，提交判断后可对照范例自评。
+                      {selfStudy
+                        ? "草稿自动保存在当前浏览器。先写交接，再按记录逐项自评。"
+                        : "请使用本案例的教学数据。草稿随学习进度保存，提交判断后可对照范例自评。"}
                     </p>
+                    {writeUp.criteria && (
+                      <ul>
+                        {writeUp.criteria.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
                     <textarea
                       id="case-write-up"
                       aria-describedby="case-write-up-help"
@@ -806,13 +938,43 @@ export function CoursePlayer({
                       maxLength={1200}
                       onChange={(event) => {
                         const value = event.target.value;
-                        update((state) => ({
-                          ...state,
-                          writeUps: { ...state.writeUps, [step.id]: value },
-                        }));
+                        update((state) => {
+                          const selfReviews = { ...state.selfReviews };
+                          delete selfReviews[step.id];
+                          return {
+                            ...state,
+                            selfReviews,
+                            writeUps: { ...state.writeUps, [step.id]: value },
+                          };
+                        });
+                        setOpenReviewFor(undefined);
                       }}
                     />
-                    {progress.practice[step.id] && (
+                    {selfStudy &&
+                      draft.trim() &&
+                      (savedReview || openReviewFor === step.id ? (
+                        <HandoffReview
+                          writeUp={writeUp}
+                          saved={savedReview}
+                          save={(answers) =>
+                            update((state) => ({
+                              ...state,
+                              selfReviews: {
+                                ...state.selfReviews,
+                                [step.id]: answers,
+                              },
+                            }))
+                          }
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setOpenReviewFor(step.id)}
+                        >
+                          开始自评
+                        </button>
+                      ))}
+                    {!selfStudy && progress.practice[step.id] && (
                       <div className={styles.feedback}>
                         <h3>对照自评</h3>
                         <ul>
@@ -830,7 +992,7 @@ export function CoursePlayer({
                 <PracticeQuestion
                   question={step.stage.question}
                   progress={progress.practice[step.stage.question.id]}
-                  ready={!writeUp || draft.trim().length > 0}
+                  ready={selfStudy || !writeUp || draft.trim().length > 0}
                   commit={(answer) => practice(step.stage.question, answer)}
                   review={() => review(step.stage.question.card)}
                 />
@@ -886,7 +1048,13 @@ export function CoursePlayer({
             {step.kind === "summary" && (
               <CourseSummary
                 course={course}
-                progress={progress}
+                progress={{
+                  ...progress,
+                  completedAt:
+                    selfStudy && !courseCompleted
+                      ? undefined
+                      : progress.completedAt,
+                }}
                 review={review}
               />
             )}
@@ -916,7 +1084,14 @@ export function CoursePlayer({
                   type="button"
                   className={styles.primary}
                   disabled={!advancing}
-                  onClick={() => go(next.id)}
+                  onClick={() =>
+                    go(
+                      next.id,
+                      selfStudy && step.kind === "card"
+                        ? step.card.id
+                        : undefined,
+                    )
+                  }
                 >
                   {next.kind === "case"
                     ? "进入案例阶段"
@@ -926,6 +1101,9 @@ export function CoursePlayer({
                 </button>
               )}
             </nav>
+          )}
+          {selfStudy && step.kind === "card" && (
+            <p className={styles.muted}>随堂题可选。点击下一步记录本节完成。</p>
           )}
           {next?.kind === "case" && !prerequisite && (
             <p className={styles.muted}>先完成各模块的随堂测验，再进入案例。</p>

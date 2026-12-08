@@ -37,6 +37,8 @@ export type Course = {
   minutes: string;
   scenario: string;
   scenarioInstruction?: string;
+  inlineChecks?: boolean;
+  selfStudy?: boolean;
   map: { title: string; steps: string[] }[];
   modules: Module[];
   pre: Question[];
@@ -47,7 +49,12 @@ export type Course = {
       title: string;
       evidence: string;
       table?: { label?: string; headers: string[]; rows: string[][] };
-      writeUp?: { prompt: string; checklist: string[]; example: string };
+      writeUp?: {
+        prompt: string;
+        checklist: string[];
+        example: string;
+        criteria?: string[];
+      };
       question: Question;
     }[];
     closeout: string;

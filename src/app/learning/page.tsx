@@ -4,13 +4,14 @@ import { ArrowRight } from "lucide-react";
 import { getDatabase } from "@/db/database";
 import { createKnowledgePublishingService } from "@/modules/knowledge-publishing";
 import { articleCourses } from "@/modules/learning/article-courses";
+import { CourseEntry } from "@/ui/learning/course-entry";
 import styles from "@/ui/learning/learning.module.css";
 
 import { requirePortalSession } from "../authorization";
 import { PortalShell } from "../portal-shell";
 
 export default async function LearningCenterPage() {
-  await requirePortalSession("/learning");
+  const session = await requirePortalSession("/learning");
   const service = createKnowledgePublishingService(getDatabase());
   const catalog = await Promise.all(
     articleCourses.map(async (entry) => ({
@@ -20,7 +21,13 @@ export default async function LearningCenterPage() {
       ),
     })),
   );
-  const published = catalog.filter(({ article }) => article !== null);
+  const published = catalog
+    .filter(({ article }) => article !== null)
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.course.selfStudy)) -
+        Number(Boolean(a.course.selfStudy)),
+    );
 
   return (
     <PortalShell currentPath="/learning">
@@ -34,13 +41,24 @@ export default async function LearningCenterPage() {
                   <h2>{course.title}</h2>
                   <p>{course.intro}</p>
                   <p className={styles.muted}>{course.minutes}</p>
-                  <Link
-                    className={`${styles.courseAction} ${styles.primary}`}
-                    href={`/articles/${articleStableId}/learn`}
-                  >
-                    进入 {course.title}
-                    <ArrowRight size={20} aria-hidden="true" />
-                  </Link>
+                  {course.selfStudy && (
+                    <p>适合初学者。建议先学本课，再进入 RCA 根因分析。</p>
+                  )}
+                  {course.selfStudy ? (
+                    <CourseEntry
+                      title={course.title}
+                      href={`/articles/${articleStableId}/learn`}
+                      storageKey={`qnexus:learning:${session.member.id}:${articleStableId}:${course.id}:${course.version}`}
+                    />
+                  ) : (
+                    <Link
+                      className={`${styles.courseAction} ${styles.primary}`}
+                      href={`/articles/${articleStableId}/learn`}
+                    >
+                      进入 {course.title}
+                      <ArrowRight size={20} aria-hidden="true" />
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

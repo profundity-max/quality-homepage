@@ -32,6 +32,7 @@ const snap = (name) =>
     path: `${output}/${name}.png`,
     fullPage: true,
     animations: "disabled",
+    style: "nextjs-portal { visibility: hidden }",
   });
 const hit = async (name) => button(name).click();
 const goNext = () => hit("下一步");
@@ -67,7 +68,7 @@ try {
     .getByRole("link", { name: `进入 ${course.title}`, exact: true })
     .click();
   await expect(heading()).toHaveText(course.title);
-  await expect(button("案例模拟")).toBeDisabled();
+  if (!course.selfStudy) await expect(button("案例模拟")).toBeDisabled();
   await expect(button("后测")).toBeDisabled();
   const a11y = await new AxeBuilder({ page })
     .include("main")
@@ -83,7 +84,6 @@ try {
   await main
     .getByRole("link", { name: `进入 ${course.title} 学习模式`, exact: true })
     .click();
-  await hit("开始前测");
   const assessment = async (set, label, wrongFirst) => {
     for (let i = 0; i < set.length; i++) {
       const item = set[i];
@@ -102,8 +102,16 @@ try {
       `${set.length - Number(wrongFirst)} / ${set.length}`,
     );
   };
-  await assessment(course.pre, "前测", true);
-  await goNext();
+  if (course.pre.length) {
+    await hit("开始前测");
+    await assessment(course.pre, "前测", true);
+    await goNext();
+  } else {
+    await expect(button("前测")).toHaveCount(0);
+    await hit("开始学习");
+    await expect(main.getByText(/VC（Vapor Chamber，均热板）/)).toBeVisible();
+    await snap("desktop-scenario");
+  }
   await expect(heading()).toHaveText("工程情景");
   await goNext();
   const practice = async (item, wrong = false) => {
@@ -116,6 +124,50 @@ try {
   for (const [mi, m] of course.modules.entries()) {
     for (const card of m.cards) {
       await expect(heading()).toHaveText(card.title);
+      if (course.inlineChecks) {
+        const item = m.checks.find((check) => check.card === card.id);
+        assert.ok(item);
+        const last = mi === course.modules.length - 1;
+        const next = last ? "进入案例阶段" : "下一步";
+        await expect(button(next)).toBeEnabled();
+        await expect(main.getByRole("radio")).toHaveCount(item.options.length);
+        if (mi === 0) {
+          await expect(button(course.modules[mi + 1].title)).toBeEnabled();
+          await snap("desktop-first-lesson");
+          const reference = main.getByRole("link", { name: /原文 按目标选择/ });
+          await expect(reference).toBeHidden();
+          await main.getByText("查阅相关原文章节", { exact: true }).click();
+          await expect(reference).toBeVisible();
+          await main.getByText("查阅相关原文章节", { exact: true }).click();
+        }
+        if (mi !== 1) await practice(item, mi === 0);
+        if (mi === 0) {
+          await expect(
+            main.locator("li").filter({ hasText: "正确答案 · " }),
+          ).toHaveCSS("color", "rgb(40, 98, 68)");
+          await expect(
+            main.locator("li").filter({ hasText: "你的选择（错误）" }),
+          ).toHaveCSS("color", "rgb(163, 51, 54)");
+          await snap("desktop-colored-feedback");
+          await navigate("知识地图");
+          await page.reload();
+          await expect(button("继续学习")).toBeVisible();
+          await main
+            .getByRole("link", { name: "学习中心", exact: true })
+            .click();
+          await main
+            .getByRole("link", {
+              name: `继续学习 ${course.title}`,
+              exact: true,
+            })
+            .click();
+          await expect(heading()).toHaveText(card.title);
+          await hit("再练一次");
+          await practice(item);
+        }
+        if (!last) await goNext();
+        continue;
+      }
       await goNext();
       if (card.recall) {
         const flip = button("翻转卡片");
@@ -127,6 +179,7 @@ try {
         await goNext();
       }
     }
+    if (course.inlineChecks) continue;
     for (const [qi, item] of m.checks.entries()) {
       await practice(item, mi === 0 && qi === 0);
       if (mi === 0 && qi === 0) {
@@ -152,7 +205,7 @@ try {
           exact: true,
         }),
       ).toHaveCount(0);
-    if (i === 3) {
+    if (i === 3 || (problemDefinition && stage.table)) {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(
         main.getByRole("region", {
@@ -169,21 +222,28 @@ try {
       await page.reload();
       await expect(heading()).toHaveText(stage.title);
       await navigate("知识地图");
-      await hit("返回学习位置");
+      await hit(course.selfStudy ? "继续学习" : "返回学习位置");
       await expect(heading()).toHaveText(stage.title);
       await page.setViewportSize({ width: 1440, height: 960 });
     }
     if (stage.writeUp) {
       const draft = main.getByRole("textbox", { name: stage.writeUp.prompt });
       const value =
-        "6 月 12 日 OQC 在 S2 铝壳抽查发现 24/300 件压痕，三批待追溯。";
-      await choose(stage.question.correct);
-      await expect(button("检验判断")).toBeDisabled();
-      await expect(main.getByText("对照自评")).toHaveCount(0);
+        "7 月 8 日发货前检验发现，3 号线 VC 漏率超限，实检 5/25 件，两批待追溯。";
       await draft.fill(value);
       await page.reload();
       await expect(draft).toHaveValue(value);
-      await practice(stage.question);
+      await hit("开始自评");
+      await expect(button("保存自评")).toBeDisabled();
+      for (const [index, field] of (
+        await main.getByRole("combobox").all()
+      ).entries()) {
+        await field.selectOption(index === 0 ? "no" : "yes");
+      }
+      await hit("保存自评");
+      await expect(main.getByRole("status")).toContainText("1 项待补充");
+      await page.reload();
+      await expect(main.getByRole("status")).toContainText("1 项待补充");
       await expect(
         main.getByText(stage.writeUp.example, { exact: false }),
       ).toBeVisible();
@@ -200,7 +260,8 @@ try {
   await expect(heading()).toHaveText("学习总结");
   const totalPractice =
     course.modules.flatMap((module) => module.checks).length +
-    course.simulation.stages.length;
+    course.simulation.stages.length -
+    (course.selfStudy ? 2 : 0);
   await expect(
     main.getByText(`${totalPractice - 1} / ${totalPractice}`, { exact: true }),
   ).toBeVisible();
@@ -236,7 +297,9 @@ try {
     ? "article-e93d377c"
     : "article-3f3ed646";
   await page.goto(`${origin}/articles/${otherArticle}/learn`);
-  await expect(button("开始前测")).toBeVisible();
+  await expect(
+    button(problemDefinition ? "开始前测" : "开始学习"),
+  ).toBeVisible();
   await page.goto(`${base}/learn`);
   await expect(heading()).toHaveText("学习总结");
   await page.goto(`${origin}/articles/anova-intro`);
@@ -249,7 +312,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: authentication, original/reference route, keyboard recall, all checks, retry and first score, seven gated stages, mobile table, resume, pre/post feedback, summary, matrix, unrelated article, Axe WCAG and no page errors",
+    `PASS: authentication, original/reference route, ${course.inlineChecks ? "direct start, optional checks, feedback colors and saved self-review" : "pre-test and keyboard recall"}, retry and first score, ${course.simulation.stages.length} gated case stage(s), mobile table, resume, post-test, summary, matrix, unrelated article, Axe WCAG and no page errors`,
   );
 } finally {
   await browser.close();
