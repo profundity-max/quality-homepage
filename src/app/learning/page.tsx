@@ -41,9 +41,7 @@ export default async function LearningCenterPage() {
                   <h2>{course.title}</h2>
                   <p>{course.intro}</p>
                   <p className={styles.muted}>{course.minutes}</p>
-                  {course.selfStudy && (
-                    <p>适合初学者。建议先学本课，再进入 RCA 根因分析。</p>
-                  )}
+                  {course.selfStudy && <p>适合初学者。</p>}
                   {course.selfStudy ? (
                     <CourseEntry
                       title={course.title}

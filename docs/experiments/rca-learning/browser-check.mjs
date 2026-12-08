@@ -3,20 +3,14 @@ import { expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { rcaCourse } from "../../../src/modules/learning/rca.ts";
 import { problemDefinitionCourse } from "../../../src/modules/learning/problem-definition.ts";
 
-const problemDefinition = process.env.RCA_COURSE === "problem-definition";
-const course = problemDefinition ? problemDefinitionCourse : rcaCourse;
-const output = problemDefinition
-  ? "test-results/problem-definition"
-  : "test-results/rca";
+const course = problemDefinitionCourse;
+const output = "test-results/problem-definition";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ args: ["--no-sandbox"] });
 const origin = process.env.RCA_BASE ?? "http://127.0.0.1:3011";
-const fixture =
-  process.env.RCA_ARTICLE ??
-  (problemDefinition ? "article-3f3ed646" : "article-e93d377c");
+const fixture = process.env.RCA_ARTICLE ?? "article-3f3ed646";
 const base = `${origin}/articles/${fixture}`;
 const context = await browser.newContext({
   viewport: { width: 1440, height: 960 },
@@ -50,6 +44,9 @@ try {
   await page.getByLabel("密码").fill("editor secure password");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(heading()).toHaveText("学习中心");
+  await expect(
+    main.getByRole("heading", { name: "RCA 根因分析", exact: true }),
+  ).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "主导航" })
     .getByRole("link", { name: "首页", exact: true })
@@ -205,7 +202,7 @@ try {
           exact: true,
         }),
       ).toHaveCount(0);
-    if (i === 3 || (problemDefinition && stage.table)) {
+    if (stage.table) {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(
         main.getByRole("region", {
@@ -283,23 +280,26 @@ try {
   await snap("desktop-comparison");
   await main
     .getByRole("link", {
-      name: problemDefinition ? "3W1H 与诊断阶段分工" : "问题定义与 3W1H",
+      name: "3W1H 与诊断阶段分工",
       exact: true,
     })
     .click();
   await expect(page).toHaveURL(/#toc-/);
   await expect(
     page.locator("article").getByRole("heading", {
-      name: problemDefinition ? /用 3W1H 描述/ : /先把 Problem/,
+      name: /用 3W1H 描述/,
     }),
   ).toBeVisible();
-  const otherArticle = problemDefinition
-    ? "article-e93d377c"
-    : "article-3f3ed646";
-  await page.goto(`${origin}/articles/${otherArticle}/learn`);
-  await expect(
-    button(problemDefinition ? "开始前测" : "开始学习"),
-  ).toBeVisible();
+  const retiredArticle = `${origin}/articles/article-e93d377c`;
+  assert.equal((await page.goto(retiredArticle)).status(), 200);
+  await expect(main.getByRole("link", { name: /进入.*学习模式/ })).toHaveCount(
+    0,
+  );
+  assert.equal((await page.goto(`${retiredArticle}/learn`)).status(), 404);
+  assert.equal(
+    (await page.goto(`${retiredArticle}/learn?view=compare`)).status(),
+    404,
+  );
   await page.goto(`${base}/learn`);
   await expect(heading()).toHaveText("学习总结");
   await page.goto(`${origin}/articles/anova-intro`);
@@ -312,7 +312,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    `PASS: authentication, original/reference route, ${course.inlineChecks ? "direct start, optional checks, feedback colors and saved self-review" : "pre-test and keyboard recall"}, retry and first score, ${course.simulation.stages.length} gated case stage(s), mobile table, resume, post-test, summary, matrix, unrelated article, Axe WCAG and no page errors`,
+    `PASS: authentication, original/reference route, ${course.inlineChecks ? "direct start, optional checks, feedback colors and saved self-review" : "pre-test and keyboard recall"}, retry and first score, ${course.simulation.stages.length} gated case stage(s), mobile table, resume, post-test, summary, matrix, retired course and unrelated article, Axe WCAG and no page errors`,
   );
 } finally {
   await browser.close();
