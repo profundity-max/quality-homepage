@@ -2,10 +2,18 @@ import { getCurrentSession } from "@/app/session";
 import { getDatabase } from "@/db/database";
 import { exportLearningPeople } from "@/modules/learning-stats/people-export";
 import type { StatsFilter } from "@/modules/learning-stats/types";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 export async function GET(request: Request) {
   const session = await getCurrentSession();
   if (!session) return Response.json({ error: "未登录" }, { status: 401 });
+
+  if (isApplicationOnlyMember(session.member)) {
+    return Response.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
+  }
   if (session.mustChangePassword || session.member.role !== "administrator")
     return Response.json({ error: "仅管理员可导出" }, { status: 403 });
   const params = new URL(request.url).searchParams;

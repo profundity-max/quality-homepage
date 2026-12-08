@@ -6,12 +6,20 @@ import { createContentAuditService } from "@/modules/content-audit";
 import { createContentMigrationService } from "@/modules/content-migration";
 import { createDiskFileStorage } from "@/modules/file-storage";
 import { resolveDataDirectory } from "@/modules/file-storage/configuration";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 // PORT-07/08/09：管理员全站导出（栏目/主题/文章/别名 + 清单；模板独立目录）。
 export async function GET(): Promise<NextResponse> {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
+  }
+
+  if (isApplicationOnlyMember(session.member)) {
+    return NextResponse.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
   }
   if (session.member.role !== "administrator") {
     return NextResponse.json({ error: "无权限" }, { status: 403 });

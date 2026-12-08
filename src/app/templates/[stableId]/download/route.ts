@@ -7,6 +7,7 @@ import { createTemplateService } from "@/modules/template-service";
 import { createDiskFileStorage } from "@/modules/file-storage";
 import { resolveDataDirectory } from "@/modules/file-storage/configuration";
 import { getCurrentSession } from "@/app/session";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 // 模板下载：强制附件下载（FILE-03），只提供当前有效版本（TPL-09）。
 export async function GET(
@@ -17,6 +18,12 @@ export async function GET(
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
+  }
+  if (isApplicationOnlyMember(session.member)) {
+    return NextResponse.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
   }
 
   const service = createTemplateService(getDatabase(), {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Menu } from "lucide-react";
 import { QuickSearch } from "@/ui/search/quick-search";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 import { AdminShell } from "./manage/admin-shell";
 
 import { logoutAction } from "./actions";
@@ -31,9 +32,69 @@ export async function PortalShell({
 }) {
   const session = await getCurrentSession();
   const currentTheme = await getSelectedTheme();
+  const appOnlyAccess = session
+    ? isApplicationOnlyMember(session.member)
+    : false;
   const canManage =
     session?.member.role === "editor" ||
     session?.member.role === "administrator";
+  if (session && appOnlyAccess) {
+    return (
+      <div data-design-system={designSystem} className={styles.editorial}>
+        <a className={styles.skipLink} href="#main-content">
+          跳到主要内容
+        </a>
+        <StickyHeader
+          className={styles.siteHeader}
+          compactClassName={styles.compactHeader}
+          shrink={false}
+        >
+          <Link className={styles.brand} href="/apps/wuzhi-trace">
+            <span>品集｜Q Nexus</span>
+            <small>物资追溯应用</small>
+          </Link>
+          <nav className={styles.desktopNavigation} aria-label="受限账号导航">
+            <Link href="/apps/wuzhi-trace" aria-current="page">
+              物资申领与消耗追溯
+            </Link>
+          </nav>
+          <div className={styles.tools}>
+            <ThemeToggle current={currentTheme} />
+            <form action={logoutAction}>
+              <button className={styles.textButton} type="submit">
+                退出登录
+              </button>
+            </form>
+          </div>
+          <details
+            className={styles.mobileNavigation}
+            aria-label="受限账号菜单"
+          >
+            <summary aria-label="打开受限账号菜单">
+              <Menu size={20} aria-hidden="true" />
+              菜单
+            </summary>
+            <div className={styles.drawer}>
+              <nav aria-label="受限账号移动导航">
+                <Link href="/apps/wuzhi-trace" aria-current="page">
+                  物资申领与消耗追溯
+                </Link>
+              </nav>
+              <div className={styles.mobileTools}>
+                <ThemeToggle current={currentTheme} />
+                <form action={logoutAction}>
+                  <button className={styles.textButton} type="submit">
+                    退出登录
+                  </button>
+                </form>
+              </div>
+            </div>
+          </details>
+        </StickyHeader>
+        {children}
+      </div>
+    );
+  }
   if (currentPath.startsWith("/manage") && canManage && session) {
     return (
       <AdminShell

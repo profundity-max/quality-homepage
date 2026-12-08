@@ -4,6 +4,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 
 import { getCurrentSession } from "@/app/session";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 const fileName = "BOF箱线图分析案例数据.xlsx";
 const privateHeaders = {
@@ -17,6 +18,12 @@ export async function GET(): Promise<NextResponse> {
   if (!session) {
     return new NextResponse("Unauthorized", {
       status: 401,
+      headers: privateHeaders,
+    });
+  }
+  if (isApplicationOnlyMember(session.member)) {
+    return new NextResponse("账号仅允许访问物资申领与消耗追溯应用", {
+      status: 403,
       headers: privateHeaders,
     });
   }

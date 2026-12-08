@@ -1,5 +1,10 @@
 import { redirect } from "next/navigation";
 
+import {
+  isApplicationOnlyMember,
+  resolvePortalLandingPath,
+} from "@/modules/portal-access";
+
 import { LoginForm } from "./login-form";
 import { StatisticsField } from "./statistics-field";
 import styles from "./login.module.css";
@@ -17,8 +22,14 @@ export default async function LoginPage({
   const returnPath = resolveSafeReturnPath((await searchParams).next);
   const session = await getCurrentSession();
   if (session) {
+    const landingPath = resolvePortalLandingPath(
+      returnPath,
+      isApplicationOnlyMember(session.member),
+    );
     redirect(
-      session.mustChangePassword ? passwordChangePath(returnPath) : returnPath,
+      session.mustChangePassword
+        ? passwordChangePath(landingPath)
+        : landingPath,
     );
   }
   const theme = await getSelectedTheme();

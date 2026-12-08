@@ -7,6 +7,7 @@ import {
 
 import { loginPath } from "../../../return-path";
 import { getCurrentSession } from "../../../session";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 const applicationId = "cqe-yield-analysis";
 const privateHeaders = {
@@ -53,6 +54,12 @@ export async function GET(request: Request): Promise<NextResponse> {
         ...privateHeaders,
         Location: loginPath("/apps/cqe-yield-analysis"),
       },
+    });
+  }
+  if (isApplicationOnlyMember(session.member)) {
+    return new NextResponse("账号仅允许访问物资申领与消耗追溯应用", {
+      status: 403,
+      headers: privateHeaders,
     });
   }
 

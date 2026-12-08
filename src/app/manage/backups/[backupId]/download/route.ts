@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/app/session";
 import { getDatabase } from "@/db/database";
 import { createOperationalBackupService } from "@/modules/backup/operational";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 export async function GET(
   _request: Request,
@@ -11,6 +12,12 @@ export async function GET(
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
+  }
+  if (isApplicationOnlyMember(session.member)) {
+    return NextResponse.json(
+      { error: "账号仅允许访问物资申领与消耗追溯应用" },
+      { status: 403 },
+    );
   }
   if (session.member.role !== "administrator") {
     return NextResponse.json({ error: "无权限" }, { status: 403 });

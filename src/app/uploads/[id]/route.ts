@@ -7,6 +7,7 @@ import { getDatabase } from "@/db/database";
 import { createDiskFileStorage } from "@/modules/file-storage";
 import { resolveDataDirectory } from "@/modules/file-storage/configuration";
 import { createImageService } from "@/modules/image-service";
+import { isApplicationOnlyMember } from "@/modules/portal-access";
 
 const privateHeaders = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 const contentTypes: Record<string, string> = {
@@ -27,6 +28,11 @@ export async function GET(
     if (!session)
       return new NextResponse("Unauthorized", {
         status: 401,
+        headers: privateHeaders,
+      });
+    if (isApplicationOnlyMember(session.member))
+      return new NextResponse("账号仅允许访问物资申领与消耗追溯应用", {
+        status: 403,
         headers: privateHeaders,
       });
     const { id } = await params;
