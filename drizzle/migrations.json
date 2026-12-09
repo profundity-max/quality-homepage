@@ -21,6 +21,7 @@
     "0018_learning_statistics.sql",
     "0019_application_only_access.sql",
     "0020_revert_application_only_access.sql",
-    "0021_center_activity.sql"
+    "0021_center_activity.sql",
+    "0022_quality_dictionary.sql"
   ]
 }

@@ -1,7 +1,10 @@
 import { PGlite } from "@electric-sql/pglite";
+import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { migrate } from "@/db/migrate";
+import { migrate, migrationNames } from "@/db/migrate";
+import { createKnowledgePublishingService } from "@/modules/knowledge-publishing";
+import { renderReadingDocument } from "@/modules/shared/markdown-renderer";
 
 const SECTION_TOP = "00000000-0000-4000-8000-0000000000a1";
 const THERMAL_TOP = "00000000-0000-4000-8000-0000000000a2";
@@ -51,8 +54,8 @@ describe("content foundation migration", () => {
     const topics = await database.query<{ count: string }>(
       "select count(*)::text as count from topics",
     );
-    // 37 个知识主题 + 迁移新人文章使用的入门指南主题。
-    expect(topics.rows[0]?.count).toBe("38");
+    // 38 个知识主题（含质量词典）+ 迁移新人文章使用的入门指南主题。
+    expect(topics.rows[0]?.count).toBe("39");
 
     const anova = await database.query<{ stable_id: string; name: string }>(
       `select stable_id, name from topics where stable_id = 'anova'`,
@@ -231,7 +234,76 @@ describe("content foundation migration", () => {
     const topics = await database.query<{ count: string }>(
       "select count(*)::text as count from topics",
     );
-    expect(topics.rows[0]?.count).toBe("38");
+    expect(topics.rows[0]?.count).toBe("39");
+
+    const drafts = await database.query<{ status: string }>(
+      "select status from articles where stable_id = 'quality-dictionary'",
+    );
+    expect(drafts.rows).toEqual([{ status: "draft" }]);
+    expect(
+      await createKnowledgePublishingService(
+        database,
+      ).getPublishedArticleByStableId("quality-dictionary"),
+    ).toBeNull();
+  });
+
+  test("publishes the dictionary once under 品质术语 when upgrading an existing portal", async () => {
+    database = new PGlite();
+    for (const migration of migrationNames) {
+      if (migration === "0022_quality_dictionary.sql") break;
+      await database.exec(
+        await readFile(
+          new URL(`../../drizzle/${migration}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    await database.exec(`
+      insert into users (id, username, normalized_username, password_hash, role)
+      values (gen_random_uuid(), 'Lou', 'lou', 'hash', 'editor')
+    `);
+    await migrate(database);
+    await migrate(database);
+
+    const publishing = createKnowledgePublishingService(database);
+    const tree = await publishing.listTopicTree();
+    expect(tree).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          stableId: "quality-knowledge",
+          children: expect.arrayContaining([
+            expect.objectContaining({
+              name: "品质术语",
+              topics: expect.arrayContaining([
+                expect.objectContaining({
+                  stableId: "quality-dictionary",
+                  name: "质量词典",
+                }),
+              ]),
+            }),
+          ]),
+        }),
+      ]),
+    );
+
+    const article =
+      await publishing.getPublishedArticleByStableId("quality-dictionary");
+    expect(article).toMatchObject({
+      title: "质量词典",
+      aliases: expect.arrayContaining(["品质辞典"]),
+    });
+    const document = await renderReadingDocument(
+      article!.bodyMarkdown,
+      article!.stableId,
+    );
+    expect(document.entries).toHaveLength(26);
+    expect(document.html).toContain("σ / Sigma · 标准差");
+
+    const versions = await database.query<{ version: number }>(`
+      select v.version from article_versions v join articles a on a.id = v.article_id
+      where a.stable_id = 'quality-dictionary'
+    `);
+    expect(versions.rows).toEqual([{ version: 1 }]);
   });
 
   test("keeps the two top-level knowledge sections stable", async () => {

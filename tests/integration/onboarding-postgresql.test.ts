@@ -21,7 +21,7 @@ beforeAll(async () => {
     throw new Error("A test database is required.");
   await database.unsafe("drop schema public cascade; create schema public");
   for (const name of migrationNames.filter(
-    (name) => !name.startsWith("0015_"),
+    (name) => !name.startsWith("0015_") && !name.startsWith("0022_"),
   )) {
     await database.unsafe(
       await readFile(new URL(`../../drizzle/${name}`, import.meta.url), "utf8"),
@@ -61,7 +61,7 @@ test("PostgreSQL upgrades legacy routes once and commits or rolls back complete 
   await expect(
     admin.createArticle(editorId, { ...original, title: "不应残留" }),
   ).rejects.toThrow();
-  expect(await editing.listArticlesForEditor(editorId)).toHaveLength(7);
+  expect(await editing.listArticlesForEditor(editorId)).toHaveLength(8);
   await database.unsafe(
     "DROP TRIGGER reject_route_insert ON onboarding_route_items; DROP FUNCTION reject_route_insert()",
   );

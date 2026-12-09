@@ -231,7 +231,7 @@ aliases: [别名A]
     const entries = unzip(buffer);
     expect(entries.has("manifest.yaml")).toBe(true);
     expect(entries.get("manifest.yaml")!.toString("utf8")).toMatch(
-      /articles: 7/,
+      /articles: 8/,
     );
     expect(entries.get("sections.yaml")!.toString("utf8")).toContain(
       "quality-knowledge",
@@ -239,6 +239,7 @@ aliases: [别名A]
     expect(entries.get("topics.yaml")!.toString("utf8")).toContain(
       "stable_id: anova",
     );
+    expect(entries.has("articles/quality-dictionary.md")).toBe(true);
     expect(entries.get("templates/templates.yaml")).toBeDefined();
     const articleFile = entries
       .get(`articles/${stableId}.md`)!
