@@ -197,6 +197,49 @@ test("SPC CTQ 数据图通过登录态入口跳转", async ({ page }) => {
   );
 });
 
+test("7x 平面度热力图按 Everest 和 Himalaya 项目进入", async ({ page }) => {
+  await loginAsMember(page);
+  await page.goto("/apps");
+
+  const card = page.getByRole("link", { name: /7x 平面度热力图/ });
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("href", "/apps/flatness-heatmap");
+  await card.click();
+
+  await expect(page).toHaveURL(/\/apps\/flatness-heatmap$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "7x 平面度热力图" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "五步完成点位热力图" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "按项目使用对应列结构" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "打开 Everest 热力图" }),
+  ).toHaveAttribute("href", "/apps/flatness-heatmap/run/everest");
+  await expect(
+    page.getByRole("link", { name: "打开 Himalaya 热力图" }),
+  ).toHaveAttribute("href", "/apps/flatness-heatmap/run/himalaya");
+
+  const everest = await page.request.get("/apps/flatness-heatmap/run/everest");
+  expect(everest.status()).toBe(200);
+  const everestHtml = await everest.text();
+  expect(everestHtml).toContain("Everest 平面度与裙边高度热力图小程序 V1.2");
+  expect(everestHtml).toContain("下载输入模板");
+  expect(everestHtml).not.toMatch(/X(?:9600|9601|7092|7082)/i);
+
+  const himalaya = await page.request.get(
+    "/apps/flatness-heatmap/run/himalaya",
+  );
+  expect(himalaya.status()).toBe(200);
+  const himalayaHtml = await himalaya.text();
+  expect(himalayaHtml).toContain("FAI106 平面度热力图");
+  expect(himalayaHtml).toContain("FAI101 MID 尺寸等高线图");
+  expect(himalayaHtml).not.toMatch(/X(?:9600|9601|7092|7082)/i);
+});
+
 test("application center has responsive layout and no serious accessibility issues", async ({
   page,
   context,
@@ -210,6 +253,7 @@ test("application center has responsive layout and no serious accessibility issu
       await page.setViewportSize({ width, height: 900 });
       for (const path of [
         "/apps",
+        "/apps/flatness-heatmap",
         "/apps/bof-boxplot",
         "/apps/cqe-yield-analysis",
         "/apps/wuzhi-trace",

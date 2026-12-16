@@ -150,6 +150,8 @@ scripts/deploy-to-server.sh             # 正式部署
 | `/apps/wuzhi-trace` `/apps/wuzhi-trace/launch`               | 物资申领与消耗追溯说明 / 签发同源短期 SSO 授权        | 登录          |
 | `/apps/ipqc-timeliness/launch`                               | 从应用中心跳转 IPQC 时效看板                          | 登录          |
 | `/apps/spc-ctq-monitor/launch`                               | 从应用中心跳转 SPC CTQ 数据图                         | 登录          |
+| `/apps/flatness-heatmap`                                     | 7x 平面度热力图说明、SOP 和数据模板要求               | 登录          |
+| `/apps/flatness-heatmap/run/[project]`                       | Everest / Himalaya 单文件热力图工具                   | 登录          |
 | `/wz/`                                                       | 物资追溯应用运行入口，仅接受品集网关授权 Cookie       | 品集授权      |
 | `/manage`                                                    | 账户管理 + 待复核内容（GOV-02/03）                    | 管理员        |
 | `/manage/columns`                                            | 栏目/主题管理                                         | 管理员        |

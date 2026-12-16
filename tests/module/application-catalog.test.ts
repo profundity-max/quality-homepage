@@ -64,4 +64,14 @@ describe("application catalog", () => {
       runtimeHref: "/apps/spc-ctq-monitor/launch",
     });
   });
+
+  it("exposes the 7x flatness heatmap with two project tools", () => {
+    expect(getApplication("flatness-heatmap")).toMatchObject({
+      name: "7x 平面度热力图",
+      category: "平面度分析",
+      status: "available",
+      href: "/apps/flatness-heatmap",
+      runtimeHref: "/apps/flatness-heatmap/run/everest",
+    });
+  });
 });

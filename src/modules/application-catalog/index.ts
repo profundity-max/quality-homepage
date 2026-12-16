@@ -77,6 +77,19 @@ const applications: readonly PortalApplication[] = [
     href: "/apps/spc-ctq-monitor/launch",
     runtimeHref: "/apps/spc-ctq-monitor/launch",
   },
+  {
+    id: "flatness-heatmap",
+    name: "7x 平面度热力图",
+    shortName: "7x 热力图",
+    summary:
+      "按 Everest 和 Himalaya 项目分析平面度与裙边高度点位，支持 SN 均值、等高线、色域调控和 PNG 导出。",
+    category: "平面度分析",
+    version: "双项目",
+    owner: "品质部",
+    status: "available",
+    href: "/apps/flatness-heatmap",
+    runtimeHref: "/apps/flatness-heatmap/run/everest",
+  },
 ];
 
 export function listApplications(): readonly PortalApplication[] {

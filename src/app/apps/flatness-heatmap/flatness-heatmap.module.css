@@ -1,0 +1,432 @@
+.layout {
+  width: 100%;
+  max-width: 82rem;
+  margin: 0 auto;
+  padding: 2rem 3.5rem 4rem;
+}
+
+.backLink {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  color: var(--color-accent);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: clamp(2rem, 6vw, 5rem);
+  align-items: end;
+  padding: 2.5rem 0 2rem;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.eyebrow,
+.sectionHeading > p,
+.privacyCard > p {
+  margin: 0 0 0.55rem;
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 5vw, 4rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.14;
+}
+
+.lead {
+  max-width: 47rem;
+  margin: 1rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 1.05rem;
+  line-height: 1.8;
+}
+
+.privacy {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 1.1rem 0 0;
+  color: var(--color-success);
+  font-size: 0.875rem;
+}
+
+.projectActions {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.projectAction,
+.openProjectLink {
+  display: flex;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border-radius: 0.58rem;
+  padding: 0.65rem 0.85rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.projectAction {
+  border: 1px solid
+    color-mix(in srgb, var(--color-accent) 38%, var(--color-divider));
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.projectAction:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.projectAction span {
+  display: flex;
+  gap: 0.55rem;
+  align-items: baseline;
+}
+
+.projectAction small {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.projectActions > small {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1.5rem 0 3.25rem;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.15rem 0.6rem;
+  align-items: center;
+  padding: 1rem 1.2rem;
+}
+
+.facts div + div {
+  border-left: 1px solid var(--color-divider);
+}
+
+.facts svg {
+  grid-row: 1 / 3;
+  color: var(--color-accent);
+}
+
+.facts span {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.facts strong {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.projects,
+.requirements {
+  margin-top: 3.5rem;
+}
+
+.sectionHeading h2 {
+  margin: 0;
+  font-size: 1.45rem;
+  letter-spacing: -0.02em;
+}
+
+.projectGrid,
+.requirementGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.2rem;
+}
+
+.projectCard,
+.requirementCard {
+  padding: 1.35rem;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.8rem;
+  background:
+    linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--color-surface-muted) 65%, transparent),
+      transparent 60%
+    ),
+    var(--color-surface);
+}
+
+.projectCardHeader,
+.requirementHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.projectCardHeader p,
+.requirementHeader span {
+  margin: 0 0 0.25rem;
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.projectCard h3,
+.requirementCard h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.pointBadge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 0.32rem 0.55rem;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.projectSummary {
+  margin: 0.85rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
+.chartList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.chartList span {
+  border: 1px solid var(--color-divider);
+  border-radius: 0.4rem;
+  padding: 0.34rem 0.5rem;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.openProjectLink {
+  min-height: 2.65rem;
+  background: var(--color-accent);
+  color: var(--color-accent-foreground);
+  font-size: 0.875rem;
+}
+
+.openProjectLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.contentGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  gap: 2rem;
+  align-items: start;
+  margin-top: 3.5rem;
+}
+
+.guide ol {
+  display: grid;
+  gap: 0;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--color-divider);
+  list-style: none;
+}
+
+.guide li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.2rem 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.guide li > span {
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepTitle {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.stepTitle svg {
+  color: var(--color-accent);
+}
+
+.guide h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.guide li p {
+  margin: 0.35rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
+.privacyCard {
+  padding: 1.35rem;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.8rem;
+  background:
+    linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--color-surface-muted) 70%, transparent),
+      transparent 60%
+    ),
+    var(--color-surface);
+}
+
+.privacyCard > svg {
+  color: var(--color-accent);
+}
+
+.privacyCard h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.privacyCard ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 1rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.requirementHeader svg {
+  color: var(--color-accent);
+}
+
+.requirementCard dl {
+  display: grid;
+  gap: 0;
+  margin: 1rem 0 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.requirementCard dl > div {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  gap: 0.8rem;
+  padding: 0.72rem 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.requirementCard dl > div:last-child {
+  border-bottom: 0;
+}
+
+.requirementCard dt {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.requirementCard dd {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0.9rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+
+@media (max-width: 1199px) {
+  .layout {
+    padding: 1.75rem 2rem 3rem;
+  }
+}
+
+@media (max-width: 900px) {
+  .hero,
+  .contentGrid,
+  .projectGrid,
+  .requirementGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .projectActions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .projectActions > small {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .layout {
+    padding: 1.25rem 1.25rem 3rem;
+  }
+
+  .hero {
+    padding-top: 1.5rem;
+  }
+
+  .facts {
+    grid-template-columns: 1fr;
+  }
+
+  .facts div + div {
+    border-top: 1px solid var(--color-divider);
+    border-left: 0;
+  }
+
+  .projectActions {
+    grid-template-columns: 1fr;
+  }
+
+  .projectActions > small {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 359px) {
+  .layout {
+    padding-inline: 1rem;
+  }
+}

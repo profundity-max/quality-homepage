@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-16T05:49:58.650Z",
+  "projects": {
+    "everest": {
+      "sourceProject": "everest-heatmap",
+      "version": "1.2.0",
+      "displayVersion": "V1.2",
+      "file": "everest.html",
+      "bytes": 598982,
+      "sha256": "b5f414495b8454bf666c2e0538809cc6fd883f880b707b0437cd46102b26faa6"
+    },
+    "himalaya": {
+      "sourceProject": "flatness-heatmap",
+      "version": "3.4.0",
+      "displayVersion": "V3.4",
+      "file": "himalaya.html",
+      "bytes": 711968,
+      "sha256": "6967668450a94a141b6f13f89d5239bb99dbe6a2fcc64eef2919a931855dd5df"
+    }
+  }
+}
