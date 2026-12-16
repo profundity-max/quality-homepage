@@ -29,7 +29,7 @@ node scripts/sync-flatness-heatmaps.mjs "/path/to/07-AI Workfollow project"
 同步脚本会：
 
 1. 读取两个项目的 `.build/index.html` 和 `VERSION`。
-2. 扫描并拒绝包含 `X9600`、`X9601`、`X7092`、`X7082` 的构建结果。
+2. 扫描并拒绝包含带 X 的旧项目编号的构建结果；命中时同步立即失败。
 3. 覆盖 `app-assets/flatness-heatmap/everest.html` 和 `himalaya.html`。
 4. 更新 `manifest.json`，记录版本、字节数、SHA-256 和同步时间。
 
