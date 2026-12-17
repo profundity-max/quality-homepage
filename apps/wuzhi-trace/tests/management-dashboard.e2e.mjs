@@ -47,19 +47,19 @@ try {
     const previous = shift(current, -1);
     W.upsert('materials', { id: 'm-one', code: 'M-001', name: '二期内六角', spec: '1盒', unit: '盒' }, '管理看板测试物料一');
     W.upsert('materials', { id: 'm-two', code: 'M-002', name: '三期胶带', spec: '1卷', unit: '卷' }, '管理看板测试物料二');
-    W.upsert('purchases', { id: 'p1', mid: 'm-one', qty: 100, date: `${current}-02`, dept: '品质部', location: '二期', project: 'AIM', projectStage: 'MP', oaRequestUnit: '品质一课', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${current}-03 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试申领一');
-    W.upsert('purchases', { id: 'p2', mid: 'm-two', qty: 50, date: `${current}-03`, dept: '品质管理部', location: '三期', project: 'AIM', projectStage: 'MP', oaRequestUnit: '品质二课', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${current}-04 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试申领二');
-    W.upsert('purchases', { id: 'p3', mid: 'm-one', qty: 20, date: `${previous}-05`, dept: '品质部', location: '二期', project: 'AIM', projectStage: 'MP', oaRequestUnit: '品质一课', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${previous}-06 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试上月申领');
+    W.upsert('purchases', { id: 'p1', mid: 'm-one', qty: 100, date: `${current}-02`, dept: '品质部', location: '二期', project: 'AIM', projectStage: 'MP', oaRequestUnit: '量测室', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${current}-03 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试申领一');
+    W.upsert('purchases', { id: 'p2', mid: 'm-two', qty: 50, date: `${current}-03`, dept: '品质管理部', location: '三期', project: 'AIM', projectStage: 'MP', oaRequestUnit: 'AIM', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${current}-04 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试申领二');
+    W.upsert('purchases', { id: 'p3', mid: 'm-one', qty: 20, date: `${previous}-05`, dept: '品质部', location: '二期', project: 'AIM', projectStage: 'MP', oaRequestUnit: '量测室', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${previous}-06 09:00:00`, by: '申请人', approvedBy: '武欣雨' }, '管理看板测试上月申领');
     W.upsert('arrivals', { id: 'a1', pid: 'p1', mid: 'm-one', arrQty: 100, arrDate: `${current}-04` }, '管理看板测试到货一');
     W.upsert('arrivals', { id: 'a2', pid: 'p2', mid: 'm-two', arrQty: 50, arrDate: `${current}-05` }, '管理看板测试到货二');
     W.upsert('arrivals', { id: 'a3', pid: 'p3', mid: 'm-one', arrQty: 20, arrDate: `${previous}-07` }, '管理看板测试上月到货');
     W.upsert('receipts', { id: 'r1', aid: 'a1', recvQty: 100, recvBy: '文员', recvAt: `${current}-06 09:00:00` }, '管理看板测试签收一');
     W.upsert('receipts', { id: 'r2', aid: 'a2', recvQty: 50, recvBy: '文员', recvAt: `${current}-07 09:00:00` }, '管理看板测试签收二');
     W.upsert('receipts', { id: 'r3', aid: 'a3', recvQty: 20, recvBy: '文员', recvAt: `${previous}-08 09:00:00` }, '管理看板测试上月签收');
-    W.upsert('dispatches', { id: 'd1', aid: 'a1', mid: 'm-one', region: 'IPQC2', dept: '品质部', qty: 5, at: `${current}-10 10:00:00`, byWho: '文员', claimantId: 'mem-1', claimantName: '张一', subordinateLeaderName: '李主管' }, '管理看板测试下发一');
-    W.upsert('dispatches', { id: 'd2', aid: 'a1', mid: 'm-one', region: 'IPQC3', dept: '品质部', qty: 7, at: `${current}-11 10:00:00`, byWho: '文员', claimantId: 'mem-2', claimantName: '李二', subordinateLeaderName: '王主管' }, '管理看板测试下发二');
-    W.upsert('dispatches', { id: 'd3', aid: 'a2', mid: 'm-two', region: '量测室三期', dept: '品质管理部', qty: 3, at: `${current}-12 10:00:00`, byWho: '文员', claimantId: 'mem-3', claimantName: '王三', subordinateLeaderName: '赵主管' }, '管理看板测试下发三');
-    W.upsert('dispatches', { id: 'd4', aid: 'a3', mid: 'm-one', region: 'IPQC2', dept: '品质部', qty: 4, at: `${previous}-10 10:00:00`, byWho: '文员', claimantId: 'mem-1', claimantName: '张一' }, '管理看板测试上月下发');
+    W.upsert('dispatches', { id: 'd1', aid: 'a1', mid: 'm-one', region: '量测室二期', dept: '品质部', qty: 5, at: `${current}-10 10:00:00`, byWho: '文员', claimantId: 'mem-1', claimantName: '张一', subordinateLeaderName: '李主管' }, '管理看板测试下发一');
+    W.upsert('dispatches', { id: 'd2', aid: 'a1', mid: 'm-one', region: '量测室三期', dept: '品质部', qty: 7, at: `${current}-11 10:00:00`, byWho: '文员', claimantId: 'mem-2', claimantName: '李二', subordinateLeaderName: '王主管' }, '管理看板测试下发二');
+    W.upsert('dispatches', { id: 'd3', aid: 'a2', mid: 'm-two', region: 'AIM', dept: '品质管理部', qty: 3, at: `${current}-12 10:00:00`, byWho: '文员', claimantId: 'mem-3', claimantName: '王三', subordinateLeaderName: '赵主管' }, '管理看板测试下发三');
+    W.upsert('dispatches', { id: 'd4', aid: 'a3', mid: 'm-one', region: '量测室二期', dept: '品质部', qty: 4, at: `${previous}-10 10:00:00`, byWho: '文员', claimantId: 'mem-1', claimantName: '张一' }, '管理看板测试上月下发');
     W.upsert('signoffs', { id: 's1', did: 'd1', signer: '张一', sigAt: `${current}-11 12:00:00`, sigData: '' }, '管理看板测试电子签字');
     W.renderAll();
     return { current, previous };
@@ -100,8 +100,9 @@ try {
   const phase2Text = (await page.locator('.mgmt-detail-body').textContent()).replace(/\s+/g, ' ');
   assert.match(phase2Text, /张一/);
   assert.match(phase2Text, /李二/);
-  assert.match(phase2Text, /MP IPQC/);
-  assert.match(phase2Text, /NPI IPQC/);
+  assert.match(phase2Text, /二期量测室/);
+  assert.match(phase2Text, /三期量测室/);
+  assert.match(phase2Text, /量测室/);
 
   await page.locator('[data-mgmt-detail="phase3"]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-mgmt-dispatch-row]').length === 1);
@@ -121,14 +122,43 @@ try {
   assert.equal(await page.locator('svg[data-mgmt-chart="trend"] [data-mgmt-series="purchaseQty"] .mgmt-trend-point').count(), 2);
   assert.match(await page.locator('[data-mgmt-material-row="m-one"]').textContent(), /16/);
 
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="品质管理部"]').click();
+  const subDeptChips = page.locator('.mgmt-dept-chip[data-mgmt-dept^="sub:"]');
+  assert.ok(await subDeptChips.count() >= 11);
+  assert.match((await subDeptChips.allTextContents()).join('、'), /量测室/);
+  assert.match((await subDeptChips.allTextContents()).join('、'), /AIM/);
+
+  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:AIM"]').click();
   await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '50');
   assert.equal(await kpi('consumption'), 3);
   assert.equal(await kpi('phase2'), 0);
   assert.equal(await kpi('phase3'), 3);
   assert.equal(await page.locator('[data-mgmt-material-row]').count(), 1);
+  assert.match(await page.locator('.mgmt-chart-grid').textContent(), /按下级部门：请购量与消耗量对比/);
   assert.deepEqual(await seriesValues(page.locator('svg[data-mgmt-chart="department"]'), 'purchaseQty'), [50]);
-  assert.deepEqual(await seriesValues(page.locator('svg[data-mgmt-chart="phase-stack"]'), 'phase3Qty'), [3]);
+  assert.deepEqual(await page.locator('svg[data-mgmt-chart="department"] rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept)), ['AIM']);
+
+  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:量测室"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '170');
+  assert.equal(await kpi('consumption'), 19);
+  assert.equal(await kpi('phase2'), 16);
+  assert.equal(await kpi('phase3'), 3);
+  assert.deepEqual((await seriesValues(page.locator('svg[data-mgmt-chart="department"]'), 'purchaseQty')).sort((a, b) => a - b), [50, 120]);
+  assert.deepEqual((await seriesValues(page.locator('svg[data-mgmt-chart="department"]'), 'consumptionQty')).sort((a, b) => a - b), [3, 16]);
+  assert.deepEqual(new Set(await page.locator('svg[data-mgmt-chart="department"] rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept))), new Set(['AIM', '量测室']));
+  if (process.env.MGMT_SHOT_DIR) {
+    await mkdir(process.env.MGMT_SHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.MGMT_SHOT_DIR, 'management-dashboard-subdept.png'), fullPage: true });
+  }
+
+  await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
+  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '170');
+  await page.locator('.mgmt-dept-chip[data-mgmt-dept="dept:品质管理部"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '50');
+  assert.equal(await kpi('consumption'), 3);
+  assert.equal(await kpi('phase2'), 0);
+  assert.equal(await kpi('phase3'), 3);
+  assert.match(await page.locator('.mgmt-chart-grid').textContent(), /按部门：请购量与消耗量对比/);
+  assert.deepEqual(await page.locator('svg[data-mgmt-chart="department"] rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept)), ['品质管理部']);
 
   await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
   await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '170');

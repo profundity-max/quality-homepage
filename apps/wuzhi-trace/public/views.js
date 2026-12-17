@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.29 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.30 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.29 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.30 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -915,31 +915,134 @@
     { key: 'phase2Qty', label: '二期下发', color: '#0ea5e9' },
     { key: 'phase3Qty', label: '三期下发', color: '#10b981' }
   ];
+  const MGMT_TOP_DEPARTMENTS = ['品质部', '品质管理部'];
+  const MGMT_SUB_DEPARTMENTS = ['MP IPQC', 'NPI IPQC', '量测室', '实验室', 'QPM', 'AIM', 'SQE', 'PQE', '品质办公室', 'OQC', 'IQC'];
+
+  function mgmtNormalizeSubDepartment(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return '';
+    if (/[、,，/]/.test(raw)) return raw;
+    const compact = raw.replace(/\s+/g, '');
+    if (/量测室|metrologylab/i.test(compact)) return '量测室';
+    if (/实验室|rellab/i.test(compact)) return '实验室';
+    if (/^MPIPQC$/i.test(compact) || /^IPQC2$/i.test(compact)) return 'MP IPQC';
+    if (/^NPIIPQC$/i.test(compact) || /^IPQC3$/i.test(compact)) return 'NPI IPQC';
+    if (/^QPM$/i.test(compact)) return 'QPM';
+    if (/^AIM$/i.test(compact)) return 'AIM';
+    if (/^SQE$/i.test(compact)) return 'SQE';
+    if (/^PQE$/i.test(compact)) return 'PQE';
+    if (/品质办公室/.test(compact)) return '品质办公室';
+    if (/^OQC$/i.test(compact) || /^QC$/i.test(compact)) return 'OQC';
+    if (/^IQC$/i.test(compact)) return 'IQC';
+    return raw;
+  }
+
+  function mgmtIsSubDepartmentValue(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw || MGMT_TOP_DEPARTMENTS.includes(raw)) return false;
+    if (/[、,，/]/.test(raw)) {
+      return raw.split(/[、,，/]/).some(part => MGMT_SUB_DEPARTMENTS.includes(mgmtNormalizeSubDepartment(part)));
+    }
+    const normalized = mgmtNormalizeSubDepartment(raw);
+    return MGMT_SUB_DEPARTMENTS.includes(normalized) || normalized !== raw;
+  }
+
+  function mgmtTopDeptValue(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return '未填写部门';
+    if (MGMT_TOP_DEPARTMENTS.includes(raw)) return raw;
+    return mgmtIsSubDepartmentValue(raw) ? '品质部' : raw;
+  }
+
+  function mgmtPurchaseSubDept(purchase) {
+    const unit = mgmtNormalizeSubDepartment(purchase && purchase.oaRequestUnit)
+      || mgmtNormalizeSubDepartment(purchase && purchase.areaStation);
+    if (unit) return unit;
+    const dept = String(purchase && purchase.dept || '').trim();
+    return mgmtIsSubDepartmentValue(dept) ? mgmtNormalizeSubDepartment(dept) : '未分配下级部门';
+  }
+
+  function mgmtConsumptionSubDept(detail) {
+    const region = mgmtNormalizeSubDepartment(detail && detail.region)
+      || mgmtNormalizeSubDepartment(detail && detail.requestUnit);
+    if (region) return region;
+    const dept = String(detail && detail.dept || '').trim();
+    return mgmtIsSubDepartmentValue(dept) ? mgmtNormalizeSubDepartment(dept) : '未分配下级部门';
+  }
+
+  function mgmtQtyOf(item) {
+    return W.num(item && item.mgmtQty != null ? item.mgmtQty : item && item.qty);
+  }
+
+  function mgmtSelectionKeys(keys) {
+    return [...new Set((keys || []).map(key => {
+      const value = String(key == null ? '' : key).trim();
+      if (!value) return '';
+      return value.includes(':') ? value : `dept:${value}`;
+    }).filter(Boolean))];
+  }
+
+  function mgmtSelectedValues(selectedKeys, kind) {
+    return selectedKeys.filter(key => key.startsWith(kind + ':')).map(key => key.slice(kind.length + 1));
+  }
+
+  function mgmtSelectionMatches(item, selectedKeys) {
+    if (!selectedKeys.length) return true;
+    const dept = item.mgmtDept != null ? item.mgmtDept : item.dept;
+    const subDept = item.mgmtSubDept != null ? item.mgmtSubDept : '';
+    return selectedKeys.some(key => {
+      const index = key.indexOf(':');
+      const kind = key.slice(0, index);
+      const value = key.slice(index + 1);
+      return kind === 'dept' ? dept === value : kind === 'sub' ? subDept === value : false;
+    });
+  }
 
   function mgmtDepartmentNames(purchases, consumption) {
-    const names = new Set(W.DEPTS);
-    purchases.forEach(purchase => names.add(dashDepartmentOf(purchase)));
-    consumption.forEach(detail => names.add(detail.dept));
+    const names = new Set(MGMT_TOP_DEPARTMENTS);
+    purchases.forEach(purchase => names.add(mgmtTopDeptValue(purchase.mgmtDept || purchase.dept || dashDepartmentOf(purchase))));
+    consumption.forEach(detail => names.add(mgmtTopDeptValue(detail.mgmtDept || detail.dept)));
     return [...names].map(value => String(value || '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
 
+  function mgmtSubDepartmentNames(purchases, consumption) {
+    const names = new Set(MGMT_SUB_DEPARTMENTS);
+    const add = value => { const normalized = mgmtNormalizeSubDepartment(value); if (normalized) names.add(normalized); };
+    purchases.forEach(purchase => add(purchase.mgmtSubDept || mgmtPurchaseSubDept(purchase)));
+    consumption.forEach(detail => add(detail.mgmtSubDept || mgmtConsumptionSubDept(detail)));
+    const preferred = MGMT_SUB_DEPARTMENTS;
+    return [...names].sort((a, b) => {
+      const ai = preferred.indexOf(a), bi = preferred.indexOf(b);
+      if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+      return a.localeCompare(b, 'zh-CN');
+    });
+  }
+
   function mgmtFilteredPurchases(purchases, filters) {
-    const departments = new Set(filters.departments || []);
-    return purchases.filter(purchase => {
-      const month = W.monthOf(purchase.date);
+    const selected = mgmtSelectionKeys(filters.departments);
+    return purchases.map(purchase => ({
+      ...purchase,
+      mgmtDept: mgmtTopDeptValue(purchase.dept || dashDepartmentOf(purchase)),
+      mgmtSubDept: mgmtPurchaseSubDept(purchase),
+      mgmtQty: W.num(purchase.qty)
+    })).filter(item => {
+      const month = W.monthOf(item.date);
       if (month < filters.start || month > filters.end) return false;
-      if (departments.size && !departments.has(dashDepartmentOf(purchase))) return false;
-      return true;
+      return mgmtSelectionMatches(item, selected);
     });
   }
 
   function mgmtFilteredConsumption(consumption, filters) {
-    const departments = new Set(filters.departments || []);
-    return consumption.filter(detail => {
-      const month = W.monthOf(detail.date);
+    const selected = mgmtSelectionKeys(filters.departments);
+    return consumption.map(detail => ({
+      ...detail,
+      mgmtDept: mgmtTopDeptValue(detail.dept),
+      mgmtSubDept: mgmtConsumptionSubDept(detail),
+      mgmtQty: W.num(detail.qty)
+    })).filter(item => {
+      const month = W.monthOf(item.date);
       if (month < filters.start || month > filters.end) return false;
-      if (departments.size && !departments.has(detail.dept)) return false;
-      return true;
+      return mgmtSelectionMatches(item, selected);
     });
   }
 
@@ -949,9 +1052,9 @@
       consumptionQty: 0, consumptionCount: consumption.length,
       phase2Qty: 0, phase2Count: 0, phase3Qty: 0, phase3Count: 0, otherQty: 0
     };
-    purchases.forEach(purchase => { overview.purchaseQty += W.num(purchase.qty); });
+    purchases.forEach(purchase => { overview.purchaseQty += mgmtQtyOf(purchase); });
     consumption.forEach(detail => {
-      const qty = W.num(detail.qty);
+      const qty = mgmtQtyOf(detail);
       overview.consumptionQty += qty;
       if (detail.phase === '二期') { overview.phase2Qty += qty; overview.phase2Count += 1; }
       else if (detail.phase === '三期') { overview.phase3Qty += qty; overview.phase3Count += 1; }
@@ -960,32 +1063,34 @@
     return overview;
   }
 
-  function mgmtDepartmentRows(departments, purchases, consumption, selectedDepartments) {
+  function mgmtDepartmentRows(purchases, consumption, dimension, selectedKeys) {
+    const key = dimension === 'mgmtSubDept' ? 'mgmtSubDept' : 'mgmtDept';
+    const selected = mgmtSelectionKeys(selectedKeys);
+    const selectedValues = mgmtSelectedValues(selected, dimension === 'mgmtSubDept' ? 'sub' : 'dept');
     const rows = new Map();
-    const ensure = dept => {
-      if (!rows.has(dept)) rows.set(dept, { dept, purchaseQty: 0, purchaseCount: 0, consumptionQty: 0, consumptionCount: 0, phase2Qty: 0, phase3Qty: 0, otherQty: 0 });
-      return rows.get(dept);
+    const empty = label => ({ label, purchaseQty: 0, purchaseCount: 0, consumptionQty: 0, consumptionCount: 0, phase2Qty: 0, phase3Qty: 0, otherQty: 0 });
+    const ensure = label => {
+      if (!rows.has(label)) rows.set(label, empty(label));
+      return rows.get(label);
     };
-    departments.forEach(ensure);
-    purchases.forEach(purchase => {
-      const row = ensure(dashDepartmentOf(purchase));
-      row.purchaseQty += W.num(purchase.qty);
+    purchases.forEach(item => {
+      const row = ensure(item[key] || '未分配下级部门');
+      row.purchaseQty += mgmtQtyOf(item);
       row.purchaseCount += 1;
     });
-    consumption.forEach(detail => {
-      const row = ensure(detail.dept);
-      const qty = W.num(detail.qty);
+    consumption.forEach(item => {
+      const row = ensure(item[key] || '未分配下级部门');
+      const qty = mgmtQtyOf(item);
       row.consumptionQty += qty;
       row.consumptionCount += 1;
-      if (detail.phase === '二期') row.phase2Qty += qty;
-      else if (detail.phase === '三期') row.phase3Qty += qty;
+      if (item.phase === '二期') row.phase2Qty += qty;
+      else if (item.phase === '三期') row.phase3Qty += qty;
       else row.otherQty += qty;
     });
-    const selected = new Set(selectedDepartments || []);
-    let list = [...rows.values()];
-    if (selected.size) list = list.filter(row => selected.has(row.dept));
-    else list = list.filter(row => row.purchaseQty > 0 || row.consumptionQty > 0);
-    return list.sort((a, b) => (b.purchaseQty + b.consumptionQty) - (a.purchaseQty + a.consumptionQty) || a.dept.localeCompare(b.dept, 'zh-CN'));
+    let list = selectedValues.length
+      ? selectedValues.map(label => rows.get(label) || empty(label))
+      : [...rows.values()].filter(row => row.purchaseQty > 0 || row.consumptionQty > 0);
+    return list.sort((a, b) => (b.purchaseQty + b.consumptionQty) - (a.purchaseQty + a.consumptionQty) || a.label.localeCompare(b.label, 'zh-CN'));
   }
 
   function mgmtMaterialRows(consumption) {
@@ -1003,7 +1108,7 @@
         });
       }
       const row = rows.get(key);
-      const qty = W.num(detail.qty);
+      const qty = mgmtQtyOf(detail);
       row.qty += qty;
       if (detail.phase === '二期') row.phase2Qty += qty;
       else if (detail.phase === '三期') row.phase3Qty += qty;
@@ -1019,13 +1124,13 @@
     const consumptionByMonth = new Map();
     purchases.forEach(purchase => {
       const month = W.monthOf(purchase.date);
-      purchaseByMonth.set(month, (purchaseByMonth.get(month) || 0) + W.num(purchase.qty));
+      purchaseByMonth.set(month, (purchaseByMonth.get(month) || 0) + mgmtQtyOf(purchase));
     });
     consumption.forEach(detail => {
       const month = W.monthOf(detail.date);
       if (!consumptionByMonth.has(month)) consumptionByMonth.set(month, { qty: 0, phase2Qty: 0, phase3Qty: 0 });
       const row = consumptionByMonth.get(month);
-      const qty = W.num(detail.qty);
+      const qty = mgmtQtyOf(detail);
       row.qty += qty;
       if (detail.phase === '二期') row.phase2Qty += qty;
       else if (detail.phase === '三期') row.phase3Qty += qty;
@@ -1095,10 +1200,10 @@
         const y = yAt(value);
         const barHeight = Math.max(0, yAt(0) - y);
         const count = item.key === 'purchaseQty' ? row.purchaseCount : row.consumptionCount;
-        const tip = `${row.dept} · ${item.label}：${W.fmtQty(value)}（${count} 笔）`;
-        return `<rect class="mgmt-bar" data-mgmt-series="${item.key}" data-mgmt-chart-dept="${W.esc(row.dept)}" data-mgmt-value="${value}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="3" fill="${item.color}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${value > 0 ? `<text class="mgmt-bar-label" x="${x + barW / 2}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(value))}</text>` : ''}`;
+        const tip = `${row.label} · ${item.label}：${W.fmtQty(value)}（${count} 笔）`;
+        return `<rect class="mgmt-bar" data-mgmt-series="${item.key}" data-mgmt-chart-dept="${W.esc(row.label)}" data-mgmt-value="${value}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="3" fill="${item.color}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${value > 0 ? `<text class="mgmt-bar-label" x="${x + barW / 2}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(value))}</text>` : ''}`;
       }).join('');
-      return `${rects}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.dept)}</text>`;
+      return `${rects}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.label)}</text>`;
     }).join('');
     return `<div class="mgmt-chart-shell">${mgmtLegend(MGMT_BAR_SERIES, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-mgmt-chart="department" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按部门展示请购量与消耗量对比">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
@@ -1129,11 +1234,11 @@
         if (value <= 0) return '';
         const y0 = yAt(base), y1 = yAt(base + value);
         base += value;
-        const tip = `${row.dept} · ${part.label}：${W.fmtQty(value)}`;
-        return `<rect class="mgmt-bar" data-mgmt-series="${part.key}" data-mgmt-chart-dept="${W.esc(row.dept)}" data-mgmt-value="${value}" x="${x}" y="${y1}" width="${barW}" height="${Math.max(1, y0 - y1)}" rx="2" fill="${part.color}" stroke="#fff" stroke-width="1" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>`;
+        const tip = `${row.label} · ${part.label}：${W.fmtQty(value)}`;
+        return `<rect class="mgmt-bar" data-mgmt-series="${part.key}" data-mgmt-chart-dept="${W.esc(row.label)}" data-mgmt-value="${value}" x="${x}" y="${y1}" width="${barW}" height="${Math.max(1, y0 - y1)}" rx="2" fill="${part.color}" stroke="#fff" stroke-width="1" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>`;
       }).join('');
       const total = base;
-      return `${segments}${total > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, yAt(total) - 6)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.dept)}</text>`;
+      return `${segments}${total > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, yAt(total) - 6)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.label)}</text>`;
     }).join('');
     return `<div class="mgmt-chart-shell">${mgmtLegend(parts, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-mgmt-chart="phase-stack" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按部门展示二期和三期下发量构成">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
@@ -1183,6 +1288,7 @@
     const body = details.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map(detail => `<tr data-mgmt-dispatch-row="${W.esc(detail.id)}">
       <td>${W.esc(detail.date || '—')}</td>
       <td>${W.esc(detail.dept || '—')}</td>
+      <td>${W.esc(detail.mgmtSubDept || mgmtConsumptionSubDept(detail))}</td>
       <td><b>${W.esc(detail.materialName)}</b>${detail.materialCode ? `<br><span class="muted">${W.esc(detail.materialCode)}</span>` : ''}</td>
       <td>${W.esc(detail.materialSpec || '—')}</td>
       <td class="num-cell"><b>${W.fmtQty(detail.qty)}</b></td>
@@ -1191,7 +1297,7 @@
       <td>${W.esc(detail.claimant || '—')}</td>
       <td>${detail.signoffStatus === '已电子签字' ? '<span class="tag green">已电子签字</span>' : '<span class="tag yellow">待领用确认</span>'}</td>
     </tr>`).join('');
-    return `<div class="twrap mgmt-detail-table-wrap"><table class="mgmt-detail-table"><thead><tr><th>下发日期</th><th>部门</th><th>物料</th><th>规格型号</th><th>下发数量</th><th>单位</th><th>分发区域</th><th>领用人</th><th>电子签字</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    return `<div class="twrap mgmt-detail-table-wrap"><table class="mgmt-detail-table"><thead><tr><th>下发日期</th><th>一级部门</th><th>下级部门</th><th>物料</th><th>规格型号</th><th>下发数量</th><th>单位</th><th>分发区域</th><th>领用人</th><th>电子签字</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   function bindManagementChartTips(root) {
@@ -1221,15 +1327,20 @@
     if (!FILTER.mgmtStart) FILTER.mgmtStart = W.thisMonth();
     if (!FILTER.mgmtEnd) FILTER.mgmtEnd = FILTER.mgmtStart;
     if (FILTER.mgmtEnd < FILTER.mgmtStart) FILTER.mgmtEnd = FILTER.mgmtStart;
+    FILTER.mgmtDepts = mgmtSelectionKeys(FILTER.mgmtDepts);
     const currentMonth = W.thisMonth();
     const allPurchases = W.list('purchases');
     const allConsumption = dashboardConsumptionDetails();
-    const departments = [...new Set([...mgmtDepartmentNames(allPurchases, allConsumption), ...FILTER.mgmtDepts])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const departments = mgmtDepartmentNames(allPurchases, allConsumption);
+    const subDepartments = mgmtSubDepartmentNames(allPurchases, allConsumption);
     const filters = { start: FILTER.mgmtStart, end: FILTER.mgmtEnd, departments: FILTER.mgmtDepts };
     const purchases = mgmtFilteredPurchases(allPurchases, filters);
     const consumption = mgmtFilteredConsumption(allConsumption, filters);
     const overview = mgmtOverview(purchases, consumption);
-    const departmentRows = mgmtDepartmentRows(departments, purchases, consumption, FILTER.mgmtDepts);
+    const hasSubSelection = FILTER.mgmtDepts.some(key => key.startsWith('sub:'));
+    const chartDimension = hasSubSelection ? 'mgmtSubDept' : 'mgmtDept';
+    const chartScopeLabel = hasSubSelection ? '下级部门' : '部门';
+    const departmentRows = mgmtDepartmentRows(purchases, consumption, chartDimension, FILTER.mgmtDepts);
     const trendPoints = mgmtTrendPoints(purchases, consumption, filters.start, filters.end);
     const materialRows = mgmtMaterialRows(consumption);
     const phase2Details = consumption.filter(detail => detail.phase === '二期');
@@ -1241,10 +1352,17 @@
     const activeMode = MGMT_DETAIL_MODES.some(item => item.key === FILTER.mgmtDetailMode) ? FILTER.mgmtDetailMode : 'material';
     FILTER.mgmtDetailMode = activeMode;
     const selectedDepartments = new Set(FILTER.mgmtDepts);
-    const deptChips = [
+    const topDeptChips = [
       `<button type="button" class="mgmt-dept-chip ${selectedDepartments.size ? '' : 'active'}" data-mgmt-dept="" aria-pressed="${selectedDepartments.size ? 'false' : 'true'}">全部</button>`,
-      ...departments.map(dept => `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(dept) ? 'active' : ''}" data-mgmt-dept="${W.esc(dept)}" aria-pressed="${selectedDepartments.has(dept) ? 'true' : 'false'}">${W.esc(dept)}</button>`)
+      ...departments.map(dept => {
+        const key = `dept:${dept}`;
+        return `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(key) ? 'active' : ''}" data-mgmt-dept="${W.esc(key)}" aria-pressed="${selectedDepartments.has(key) ? 'true' : 'false'}">${W.esc(dept)}</button>`;
+      })
     ].join('');
+    const subDeptChips = subDepartments.map(dept => {
+      const key = `sub:${dept}`;
+      return `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(key) ? 'active' : ''}" data-mgmt-dept="${W.esc(key)}" aria-pressed="${selectedDepartments.has(key) ? 'true' : 'false'}">${W.esc(dept)}</button>`;
+    }).join('');
     const tabs = MGMT_DETAIL_MODES.map(mode => `<button type="button" class="mgmt-detail-tab ${activeMode === mode.key ? 'active' : ''}" data-mgmt-detail="${mode.key}" role="tab" aria-selected="${activeMode === mode.key ? 'true' : 'false'}">${W.esc(mode.label)}</button>`).join('');
     let detailSummary = '';
     let detailHtml = '';
@@ -1267,7 +1385,13 @@
         <div class="mgmt-filter-bar">
           <label>开始月份<input type="month" id="mgmtStart" value="${W.esc(filters.start)}"></label>
           <label>结束月份<input type="month" id="mgmtEnd" value="${W.esc(filters.end)}"></label>
-          <div class="mgmt-dept-group"><span class="mgmt-filter-label">部门（可多选）</span><div class="mgmt-dept-chips">${deptChips}</div></div>
+          <div class="mgmt-dept-group">
+            <span class="mgmt-filter-label">部门（可多选）</span>
+            <div class="mgmt-dept-groups">
+              <div class="mgmt-dept-row"><span class="mgmt-group-label">一级部门</span><div class="mgmt-dept-chips">${topDeptChips}</div></div>
+              <div class="mgmt-dept-row"><span class="mgmt-group-label">下级部门</span><div class="mgmt-dept-chips">${subDeptChips}</div></div>
+            </div>
+          </div>
           <button type="button" class="btn sm" id="mgmtReset">重置本月</button>
         </div>
       </div>
@@ -1278,8 +1402,8 @@
         <div class="mgmt-kpi green" data-mgmt-kpi="phase3"><span class="l">三期下发总数</span><span class="v">${W.fmtQty(overview.phase3Qty)}</span><span class="s">${overview.phase3Count} 笔</span></div>
       </div>
       <div class="mgmt-chart-grid">
-        <div class="card mgmt-chart-card"><h3>按部门：请购量与消耗量对比</h3>${mgmtGroupedBarChart(departmentRows)}</div>
-        <div class="card mgmt-chart-card"><h3>按部门：二期 / 三期下发构成</h3>${mgmtStackedBarChart(departmentRows)}</div>
+        <div class="card mgmt-chart-card"><h3>按${W.esc(chartScopeLabel)}：请购量与消耗量对比</h3>${mgmtGroupedBarChart(departmentRows)}</div>
+        <div class="card mgmt-chart-card"><h3>按${W.esc(chartScopeLabel)}：二期 / 三期下发构成</h3>${mgmtStackedBarChart(departmentRows)}</div>
       </div>
       <div class="card mgmt-chart-card mgmt-trend-card"><h3>月度趋势</h3>${mgmtTrendChart(trendPoints)}</div>
       <div class="card mgmt-detail-card">
@@ -3178,7 +3302,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.29服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.30服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
