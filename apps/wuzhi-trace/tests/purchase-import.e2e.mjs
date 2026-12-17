@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -114,6 +114,11 @@ try {
   assert.match(modalText, /失败 0/);
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 8);
   await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="oa"]'));
+  const oaHeadersAfterImport = (await page.locator('.purchase-ledger-table thead th').allTextContents()).join('|');
+  assert.match(oaHeadersAfterImport, /申请课级单位/);
+  assert.match(oaHeadersAfterImport, /项目阶段/);
+  assert.ok(!oaHeadersAfterImport.includes('月消耗量'));
 
   const duplicateCount = await page.evaluate(() => window.__TEST__.purchaseDuplicatePlan().deletable.length);
   assert.ok(duplicateCount >= 5);
@@ -169,6 +174,53 @@ try {
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 5);
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.importTemplateType === 'admin' && purchase.requestSource === '行政请购' && purchase.monthlyConsumption === '2' && purchase.lastMonthRemaining === '10').length), 1);
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.importTemplateType === 'admin' && purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 1);
+  const adminStored = await page.evaluate(() => {
+    const record = window.WZ.list('purchases').find(purchase => purchase.importTemplateType === 'admin' && purchase.monthlyConsumption === '2');
+    return { lineDemand: record.lineDemand || '', currentQty: record.currentQty || '', oaApplicant: record.oaApplicant || '' };
+  });
+  assert.deepEqual(adminStored, { lineDemand: '', currentQty: '', oaApplicant: '' });
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="admin"]'));
+  const adminHeaders = (await page.locator('.purchase-ledger-table thead th').allTextContents()).join('|');
+  for (const label of ['No', '存货编码', '存货名称', '规格', '描述', '单位', '申购数量', '月消耗量', '上月剩余量', '提需部门', '具体用途']) assert.ok(adminHeaders.includes(label), label);
+  for (const label of ['申请课级单位', '项目阶段', '线体需求', '现有数量']) assert.ok(!adminHeaders.includes(label), label);
+  const adminRow = page.locator('.purchase-ledger-table tbody tr', { hasText: 'ADMIN-A' });
+  const adminCells = await adminRow.locator('td').allTextContents();
+  assert.equal(adminCells[1].trim(), 'ADMIN-A');
+  assert.equal(adminCells[6].trim(), '4');
+  assert.equal(adminCells[7].trim(), '2');
+  assert.equal(adminCells[8].trim(), '10');
+  assert.equal(adminCells[9].trim(), '品质部');
+  assert.equal(adminCells[10].trim(), '用途A');
+  if (process.env.PURCHASE_TEMPLATE_SHOT_DIR) {
+    await mkdir(process.env.PURCHASE_TEMPLATE_SHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.PURCHASE_TEMPLATE_SHOT_DIR, 'purchase-admin-template.png'), fullPage: true });
+  }
+
+  await page.locator('[data-purchase-template="oa"]').click();
+  await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="oa"]'));
+  const adminInOaCells = await page.locator('.purchase-ledger-table tbody tr', { hasText: 'ADMIN-A' }).locator('td').allTextContents();
+  assert.equal(adminInOaCells[1].trim(), '');
+  assert.equal(adminInOaCells[15].trim(), '');
+  assert.equal(adminInOaCells[16].trim(), '');
+  assert.match(adminInOaCells[27], /用途A/);
+
+  await page.locator('[data-purchase-template="admin"]').click();
+  await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="admin"]'));
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#btnPurchaseExport').click();
+  const download = await downloadPromise;
+  const bytes = await readFile(await download.path());
+  const exported = await page.evaluate(async base64 => {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(bytes);
+    return { ledgerHeaders: sheets['申领台账'][0], templateHeaders: sheets['导入模板'][0] };
+  }, bytes.toString('base64'));
+  assert.ok(exported.ledgerHeaders.includes('月消耗量'));
+  assert.ok(exported.templateHeaders.includes('月消耗量'));
+  assert.ok(!exported.ledgerHeaders.includes('申请课级单位'));
   assert.deepEqual(pageErrors, []);
   console.log('PASS 申领导入：OA/行政模板选择、严格表头校验、自动映射、待补充标记与手动清理');
 } finally {

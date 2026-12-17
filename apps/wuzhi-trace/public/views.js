@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.30 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.31 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.30 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.31 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1567,6 +1567,10 @@
   const OA_NUMBER_COLUMNS = new Set([0, 15, 16, 17, 18]);
   const OA_DATE_COLUMNS = new Set([19, 20, 25]);
   const OA_LONG_COLUMNS = new Set([7, 13, 22, 27, 33]);
+  const ADMIN_COLUMN_WIDTHS = [52, 112, 140, 108, 168, 62, 84, 90, 96, 108, 168];
+  const ADMIN_NUMBER_COLUMNS = new Set([6, 7, 8]);
+  const ADMIN_LONG_COLUMNS = new Set([4, 10]);
+  const PURCHASE_OA_SHARED_COLUMNS = new Set([0, 2, 10, 11, 12, 13, 14, 17, 27]);
 
   const PURCHASE_SYSTEM_COLUMNS = [
     { label: '请购来源', width: 94, kind: 'text' },
@@ -1578,7 +1582,38 @@
   ];
   const PURCHASE_SYSTEM_HEADERS = PURCHASE_SYSTEM_COLUMNS.map(column => column.label);
 
-  function purchaseColumnMeta() {
+  function purchaseTemplateTypeOf(purchase) {
+    const imported = String(purchase && purchase.importTemplateType || '').trim().toLowerCase();
+    if (imported === 'admin' || imported === 'oa') return imported;
+    return W.purchaseRequestSource(purchase) === '行政请购' ? 'admin' : 'oa';
+  }
+
+  function purchaseResolveTemplate(items) {
+    if (FILTER.buyTemplate === 'oa' || FILTER.buyTemplate === 'admin') return FILTER.buyTemplate;
+    if (!items || !items.length) return 'oa';
+    const latest = items.slice().sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))[0];
+    return purchaseTemplateTypeOf(latest);
+  }
+
+  function purchaseTemplateHeaders(templateType) {
+    return templateType === 'admin' ? ADMIN_HEADERS : OA_HEADERS;
+  }
+
+  function purchaseTemplateLabel(templateType) {
+    return templateType === 'admin' ? '行政模板' : 'OA模板';
+  }
+
+  function purchaseColumnMeta(templateType = 'oa') {
+    if (templateType === 'admin') {
+      const adminColumns = ADMIN_HEADERS.map((label, index) => ({
+        label,
+        width: ADMIN_COLUMN_WIDTHS[index],
+        kind: ADMIN_NUMBER_COLUMNS.has(index) ? 'num' : 'text',
+        long: ADMIN_LONG_COLUMNS.has(index),
+        sequence: index === 0
+      }));
+      return [...adminColumns, ...PURCHASE_SYSTEM_COLUMNS];
+    }
     const oaColumns = OA_HEADERS.map((label, index) => ({
       label,
       width: OA_COLUMN_WIDTHS[index],
@@ -1601,7 +1636,7 @@
   }
 
   function purchaseOaRowValues(p, mt, sequence) {
-    return [
+    const values = [
       sequence,
       p.oaApplicant || p.by || '',
       p.dept || '',
@@ -1637,14 +1672,39 @@
       p.withinBudget || '',
       p.budgetNote || ''
     ];
+    if (purchaseTemplateTypeOf(p) === 'admin') {
+      return values.map((value, index) => PURCHASE_OA_SHARED_COLUMNS.has(index) ? value : '');
+    }
+    return values;
   }
 
-  async function purchaseExport(items, month) {
+  function purchaseAdminRowValues(p, mt, sequence) {
+    const adminImported = purchaseTemplateTypeOf(p) === 'admin';
+    return [
+      sequence,
+      mt ? mt.code : '',
+      mt ? mt.name : '（已删物料）',
+      mt ? mt.spec : '',
+      p.description || (mt ? mt.note : '') || '',
+      mt ? mt.unit : '',
+      p.qty,
+      adminImported ? (p.monthlyConsumption || '') : '',
+      adminImported ? (p.lastMonthRemaining || '') : '',
+      p.dept || '',
+      p.purpose || ''
+    ];
+  }
+
+  async function purchaseExport(items, month, templateType = 'oa') {
+    const view = templateType === 'admin' ? 'admin' : 'oa';
+    const templateHeaders = purchaseTemplateHeaders(view);
+    const templateLabel = purchaseTemplateLabel(view);
     const ledgerRows = items.map((p, index) => {
       const mt = W.get('materials', p.mid);
       const arrived = W.arrivalsOf(p.id).reduce((sum, a) => sum + W.num(a.arrQty), 0);
+      const values = view === 'admin' ? purchaseAdminRowValues(p, mt, index + 1) : purchaseOaRowValues(p, mt, index + 1);
       return [
-        ...purchaseOaRowValues(p, mt, index + 1),
+        ...values,
         W.purchaseRequestSource(p),
         W.purchaseApprovalStatus(p),
         arrived,
@@ -1653,9 +1713,16 @@
         ''
       ];
     });
-    const ledgerHeaders = [...OA_HEADERS, ...PURCHASE_SYSTEM_HEADERS];
-    const instructions = [
-      ['申领台账导入模板填写说明'],
+    const ledgerHeaders = [...templateHeaders, ...PURCHASE_SYSTEM_HEADERS];
+    const instructions = view === 'admin' ? [
+      ['申领台账（行政模板视图）导出说明'],
+      ['1. “申领台账”工作表按行政模板表头展示，共11列并追加系统审批列；行政模板不涉及的 OA 列不展示。'],
+      ['2. “导入模板”工作表为行政模板原表头：No、存货编码、存货名称、规格、描述、单位、申购数量、月消耗量、上月剩余量、提需部门、具体用途；请保持表头不变。'],
+      ['3. 导入时请选择“行政模板”，系统会严格校验表头并自动映射到台账字段。'],
+      ['4. 存货编码或存货名称至少填写一项；申购数量为空或无法识别时仍会导入并标记为“待补充”。'],
+      ['5. 行政模板记录在其他模板不涉及的列留空；系统审批列始终保持显示。'],
+    ] : [
+      ['申领台账（OA模板视图）导出说明'],
       ['1. “导入模板”工作表与物料档案现有“OA请购提报 V1.0”模板一致，共34列；请保持表头不变。'],
       ['2. 从表头下一行开始填写，每行代表一张OA请购单；存货编码或存货名称至少填写一项。'],
       ['3. 系统读取存货编码、存货名称、规格型号、单位、物品类型、请购数量、申请时间、申请部门、申请原因和地点等字段。'],
@@ -1664,20 +1731,19 @@
       ['6. 未匹配到物料档案时，系统会按OA模板中的编码、名称、规格、单位、物品类型自动创建物料。'],
       ['7. 资料完整且审批路由正常时进入待审核或待核准；数量、日期或物料缺失时仍会导入，并标记为“待补充”。'],
       ['8. 同一文件的非空行全部导入；系统不会因业务字段相同而自动跳过，重复数据可在导入后使用“清理重复”人工检查。'],
-      ['9. 表格中的非空行全部导入；数量或日期缺失时仍会导入并标记为“待补充”，不再按重复字段自动跳过。'],
-      ['10. “申领台账”工作表是本次导出时的业务快照，可查看和归档；如需导入，请把数据填在有完整表头的工作表。'],
+      ['9. “申领台账”工作表是本次导出时的业务快照，可查看和归档；如需导入，请把数据填在有完整表头的工作表。'],
     ];
     try {
       const bytes = await W.xlsxBuild([
         { name: '申领台账', rows: [ledgerHeaders, ...ledgerRows] },
-        { name: '导入模板', rows: [OA_HEADERS] },
+        { name: '导入模板', rows: [templateHeaders] },
         { name: '填写说明', rows: instructions }
       ]);
       const scope = month === 'all' ? '全部月份' : month;
       W.downloadBlob(bytes, `申领台账_${scope}_${W.today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'purchases', '', `导出申领台账（${scope}，${items.length}条）及导入模板`);
+      W.logOp('导出', 'purchases', '', `导出申领台账（${scope}，${templateLabel}，${items.length}条）及${templateLabel}导入模板`);
       W.saveState();
-      W.toast('申领台账与导入模板已导出');
+      W.toast(`申领台账与${templateLabel}导入模板已导出`);
     } catch (error) {
       W.toast('导出失败：' + error.message);
     }
@@ -1685,8 +1751,11 @@
 
   function purchaseImportResult(result) {
     const details = [...result.warnings, ...result.errors];
+    const templateType = result.templateType === 'admin' ? 'admin' : 'oa';
+    const templateLabel = purchaseTemplateLabel(templateType);
+    FILTER.buyTemplate = templateType;
     openModal(modalShell('📥 申领 Excel 导入结果', `
-      ${result.templateLabel ? `<p class="muted">导入模板：<b>${W.esc(result.templateLabel)}</b></p>` : ''}
+      <p class="muted">导入模板：<b>${W.esc(templateLabel)}</b>；申领台账表头已切换到对应模板视图。</p>
       ${result.sourceSheet ? `<p class="muted">本次读取工作表：<b>${W.esc(result.sourceSheet)}</b></p>` : ''}
       <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
       <p class="muted">Excel 中的非空行都会写入台账，不再按重复字段跳过。数量为空或无法识别时，整行仍会导入并标记为“待补充”。</p>
@@ -1782,7 +1851,7 @@
           dest: gv('dest') || gv('location'),
           dept: gv('dept'),
           requestSource,
-          oaApplicant: gv('applicant') || W.me().name || '',
+          oaApplicant: adminTemplate ? '' : (gv('applicant') || W.me().name || ''),
           oaRequestUnit: gv('requestUnit'),
           oaSupervisor: gv('supervisor'),
           project: gv('project'),
@@ -1811,10 +1880,6 @@
           withinBudget: gv('withinBudget'),
           budgetNote: gv('budgetNote')
         };
-        if (adminTemplate) {
-          if (!candidate.lineDemand) candidate.lineDemand = candidate.monthlyConsumption;
-          if (!candidate.currentQty) candidate.currentQty = candidate.lastMonthRemaining;
-        }
         const importKey = W.purchaseImportKey(candidate, material);
         const needsCompletion = !parsedQty.valid || !dateValid || !route.ok || materialNeedsCompletion;
         W.upsert('purchases', {
@@ -2066,7 +2131,9 @@
       .filter(p => !unit || (unit === '__blank__' ? !String(p.oaRequestUnit || '').trim() : String(p.oaRequestUnit || '').trim() === unit))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const sc = W.scopeInfo();
-    const purchaseColumns = purchaseColumnMeta();
+    const templateType = purchaseResolveTemplate(items);
+    const templateLabel = purchaseTemplateLabel(templateType);
+    const purchaseColumns = purchaseColumnMeta(templateType);
     const purchaseTableWidth = purchaseColumns.reduce((sum, column) => sum + column.width, 0);
     const purchaseColgroup = `<colgroup>${purchaseColumns.map(column => `<col style="width:${column.width}px">`).join('')}</colgroup>`;
     const scopeNote = sc.mineOnly
@@ -2092,14 +2159,15 @@
             : '<span class="tag gray">已申领未到货</span>';
       const reviewerText = `${p.reviewerName || '未指定'} / ${p.reviewedBy || '—'}`;
       const approverText = `${p.approverName || (p.approvalMode === W.APPROVAL_MODE_REVIEW_ONLY ? '无需核准' : '未指定')} / ${p.approvedBy || '—'}`;
-      const oaCells = purchaseOaRowValues(p, mt, index + 1).map((value, columnIndex) => {
+      const rowValues = templateType === 'admin' ? purchaseAdminRowValues(p, mt, index + 1) : purchaseOaRowValues(p, mt, index + 1);
+      const businessCells = rowValues.map((value, columnIndex) => {
         const column = purchaseColumns[columnIndex];
         if (columnIndex === 0) {
           return `<td class="${purchaseColumnClass(column)}"><label class="batch-check" title="${batchKind ? '选择后可批量处理' : '当前单据无需本人审批'}"><input type="checkbox" data-batch-id="${p.id}" data-batch-kind="${batchKind}" ${batchKind ? '' : 'disabled'}> <span>${W.esc(value)}</span></label></td>`;
         }
         return `<td class="${purchaseColumnClass(column)}" title="${W.esc(value)}"><div class="purchase-cell">${W.esc(value)}</div></td>`;
       }).join('');
-      return `<tr>${oaCells}<td class="purchase-col"><div class="purchase-cell">${W.esc(W.purchaseRequestSource(p))}</div></td><td class="purchase-col purchase-status-cell">${approvalTag(status)}<br>${deliveryTag}</td><td class="purchase-col purchase-num-cell">${W.fmtQty(arrived)}</td><td class="purchase-col"><div class="purchase-cell">${W.esc(reviewerText)}</div></td><td class="purchase-col"><div class="purchase-cell">${W.esc(approverText)}</div></td><td class="purchase-col purchase-action-cell">${purchaseActionHtml(p)}</td></tr>`;
+      return `<tr>${businessCells}<td class="purchase-col"><div class="purchase-cell">${W.esc(W.purchaseRequestSource(p))}</div></td><td class="purchase-col purchase-status-cell">${approvalTag(status)}<br>${deliveryTag}</td><td class="purchase-col purchase-num-cell">${W.fmtQty(arrived)}</td><td class="purchase-col"><div class="purchase-cell">${W.esc(reviewerText)}</div></td><td class="purchase-col"><div class="purchase-cell">${W.esc(approverText)}</div></td><td class="purchase-col purchase-action-cell">${purchaseActionHtml(p)}</td></tr>`;
     }).join('') || `<tr><td colspan="${purchaseColumns.length}" class="empty">本月暂无申领记录</td></tr>`;
     const headerCells = purchaseColumns
       .map((column, index) => index === 0
@@ -2113,6 +2181,14 @@
       ${canUnitReturn ? `<button class="btn sm danger" id="btnBatchUnitReject">按申请课级单位批量退回（${reviewable.length + approvable.length}）</button>` : ''}
       <button class="btn sm danger" id="btnBatchReject">批量驳回</button>
     </div>` : '';
+    const templateBar = `<div class="purchase-template-bar">
+      <span class="muted">表头视图</span>
+      <div class="purchase-template-switch" role="tablist" aria-label="申领台账模板表头">
+        <button type="button" class="purchase-template-tab ${templateType === 'oa' ? 'active' : ''}" data-purchase-template="oa" role="tab" aria-selected="${templateType === 'oa' ? 'true' : 'false'}">OA模板</button>
+        <button type="button" class="purchase-template-tab ${templateType === 'admin' ? 'active' : ''}" data-purchase-template="admin" role="tab" aria-selected="${templateType === 'admin' ? 'true' : 'false'}">行政模板</button>
+      </div>
+      <span class="purchase-template-hint">当前按${W.esc(templateLabel)}列展示，其他模板不涉及的列留空，系统审批列保留</span>
+    </div>`;
     pane.innerHTML = `<div class="card purchase-ledger-card"><h3>🛒 申领台账
       <span class="sp">
         <input type="month" id="buyMonth" value="${month === 'all' ? W.thisMonth() : month}">
@@ -2124,15 +2200,20 @@
         ${canCreate ? '<button class="btn sm" id="btnPurchaseImport">⬆ 导入 Excel</button>' : ''}
         ${canCreate ? '<button class="btn pri sm" id="btnAddPurchase">＋ 申领登记</button>' : ''}
       </span></h3>
+      ${templateBar}
       ${batchBar}
       ${scopeNote}
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
-      <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" data-purchase-template-type="${templateType}" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#buyMonth').onchange = e => { FILTER.buy = e.target.value || 'all'; W.renderAll(); };
     $('#buyUnit').onchange = e => { FILTER.buyUnit = e.target.value; W.renderAll(); };
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
     $('#buyAll').onclick = () => { FILTER.buy = 'all'; W.renderAll(); };
-    $('#btnPurchaseExport').onclick = () => purchaseExport(items, month);
+    pane.querySelectorAll('[data-purchase-template]').forEach(button => button.onclick = () => {
+      FILTER.buyTemplate = button.dataset.purchaseTemplate === 'admin' ? 'admin' : 'oa';
+      W.renderAll();
+    });
+    $('#btnPurchaseExport').onclick = () => purchaseExport(items, month, templateType);
     const purchaseDedupeButton = $('#btnPurchaseDedupe');
     if (purchaseDedupeButton) purchaseDedupeButton.onclick = openDuplicateCleanup;
     const batchBoxes = [...pane.querySelectorAll('[data-batch-id]')];
@@ -3302,7 +3383,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.30服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.31服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
