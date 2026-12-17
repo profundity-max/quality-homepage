@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.28 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.29 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', buy: 'all', buyMat: '', buyUnit: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.28 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.29 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -897,6 +897,429 @@
       W.logOp('导出', 'dashboard', '', `导出 ${start} 至 ${end} 申领消耗统计看板 Excel（部门：${FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'}；下发 ${consumption.length} 笔）`); W.saveState();
       W.toast('统计看板已导出');
     } catch (e) { W.toast('导出失败：' + e.message); }
+  }
+
+  /* ================= 管理看板 ================= */
+  const MGMT_DETAIL_MODES = [
+    { key: 'material', label: '单物料下发明细' },
+    { key: 'phase2', label: '二期下发明细' },
+    { key: 'phase3', label: '三期下发明细' }
+  ];
+  const MGMT_BAR_SERIES = [
+    { key: 'purchaseQty', label: '请购量', color: '#2563eb' },
+    { key: 'consumptionQty', label: '消耗量', color: '#d97706' }
+  ];
+  const MGMT_TREND_SERIES = [
+    { key: 'purchaseQty', label: '请购量', color: '#2563eb' },
+    { key: 'consumptionQty', label: '消耗量', color: '#d97706' },
+    { key: 'phase2Qty', label: '二期下发', color: '#0ea5e9' },
+    { key: 'phase3Qty', label: '三期下发', color: '#10b981' }
+  ];
+
+  function mgmtDepartmentNames(purchases, consumption) {
+    const names = new Set(W.DEPTS);
+    purchases.forEach(purchase => names.add(dashDepartmentOf(purchase)));
+    consumption.forEach(detail => names.add(detail.dept));
+    return [...names].map(value => String(value || '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }
+
+  function mgmtFilteredPurchases(purchases, filters) {
+    const departments = new Set(filters.departments || []);
+    return purchases.filter(purchase => {
+      const month = W.monthOf(purchase.date);
+      if (month < filters.start || month > filters.end) return false;
+      if (departments.size && !departments.has(dashDepartmentOf(purchase))) return false;
+      return true;
+    });
+  }
+
+  function mgmtFilteredConsumption(consumption, filters) {
+    const departments = new Set(filters.departments || []);
+    return consumption.filter(detail => {
+      const month = W.monthOf(detail.date);
+      if (month < filters.start || month > filters.end) return false;
+      if (departments.size && !departments.has(detail.dept)) return false;
+      return true;
+    });
+  }
+
+  function mgmtOverview(purchases, consumption) {
+    const overview = {
+      purchaseQty: 0, purchaseCount: purchases.length,
+      consumptionQty: 0, consumptionCount: consumption.length,
+      phase2Qty: 0, phase2Count: 0, phase3Qty: 0, phase3Count: 0, otherQty: 0
+    };
+    purchases.forEach(purchase => { overview.purchaseQty += W.num(purchase.qty); });
+    consumption.forEach(detail => {
+      const qty = W.num(detail.qty);
+      overview.consumptionQty += qty;
+      if (detail.phase === '二期') { overview.phase2Qty += qty; overview.phase2Count += 1; }
+      else if (detail.phase === '三期') { overview.phase3Qty += qty; overview.phase3Count += 1; }
+      else overview.otherQty += qty;
+    });
+    return overview;
+  }
+
+  function mgmtDepartmentRows(departments, purchases, consumption, selectedDepartments) {
+    const rows = new Map();
+    const ensure = dept => {
+      if (!rows.has(dept)) rows.set(dept, { dept, purchaseQty: 0, purchaseCount: 0, consumptionQty: 0, consumptionCount: 0, phase2Qty: 0, phase3Qty: 0, otherQty: 0 });
+      return rows.get(dept);
+    };
+    departments.forEach(ensure);
+    purchases.forEach(purchase => {
+      const row = ensure(dashDepartmentOf(purchase));
+      row.purchaseQty += W.num(purchase.qty);
+      row.purchaseCount += 1;
+    });
+    consumption.forEach(detail => {
+      const row = ensure(detail.dept);
+      const qty = W.num(detail.qty);
+      row.consumptionQty += qty;
+      row.consumptionCount += 1;
+      if (detail.phase === '二期') row.phase2Qty += qty;
+      else if (detail.phase === '三期') row.phase3Qty += qty;
+      else row.otherQty += qty;
+    });
+    const selected = new Set(selectedDepartments || []);
+    let list = [...rows.values()];
+    if (selected.size) list = list.filter(row => selected.has(row.dept));
+    else list = list.filter(row => row.purchaseQty > 0 || row.consumptionQty > 0);
+    return list.sort((a, b) => (b.purchaseQty + b.consumptionQty) - (a.purchaseQty + a.consumptionQty) || a.dept.localeCompare(b.dept, 'zh-CN'));
+  }
+
+  function mgmtMaterialRows(consumption) {
+    const rows = new Map();
+    consumption.forEach(detail => {
+      const key = detail.materialId || detail.materialName;
+      if (!rows.has(key)) {
+        rows.set(key, {
+          key,
+          materialName: detail.materialName || '（已删物料）',
+          materialCode: detail.materialCode || '',
+          materialSpec: detail.materialSpec || '',
+          unit: detail.unit || '',
+          qty: 0, phase2Qty: 0, phase3Qty: 0, count: 0, latestDate: ''
+        });
+      }
+      const row = rows.get(key);
+      const qty = W.num(detail.qty);
+      row.qty += qty;
+      if (detail.phase === '二期') row.phase2Qty += qty;
+      else if (detail.phase === '三期') row.phase3Qty += qty;
+      row.count += 1;
+      if (String(detail.date || '') > row.latestDate) row.latestDate = String(detail.date || '');
+    });
+    return [...rows.values()].sort((a, b) => b.qty - a.qty || a.materialName.localeCompare(b.materialName, 'zh-CN'));
+  }
+
+  function mgmtTrendPoints(purchases, consumption, start, end) {
+    const months = dashMonths(start, end);
+    const purchaseByMonth = new Map();
+    const consumptionByMonth = new Map();
+    purchases.forEach(purchase => {
+      const month = W.monthOf(purchase.date);
+      purchaseByMonth.set(month, (purchaseByMonth.get(month) || 0) + W.num(purchase.qty));
+    });
+    consumption.forEach(detail => {
+      const month = W.monthOf(detail.date);
+      if (!consumptionByMonth.has(month)) consumptionByMonth.set(month, { qty: 0, phase2Qty: 0, phase3Qty: 0 });
+      const row = consumptionByMonth.get(month);
+      const qty = W.num(detail.qty);
+      row.qty += qty;
+      if (detail.phase === '二期') row.phase2Qty += qty;
+      else if (detail.phase === '三期') row.phase3Qty += qty;
+    });
+    return months.map(month => {
+      const c = consumptionByMonth.get(month) || { qty: 0, phase2Qty: 0, phase3Qty: 0 };
+      return {
+        month,
+        purchaseQty: purchaseByMonth.get(month) || 0,
+        consumptionQty: c.qty,
+        phase2Qty: c.phase2Qty,
+        phase3Qty: c.phase3Qty
+      };
+    });
+  }
+
+  function mgmtAxisScale(max) {
+    if (!Number.isFinite(max) || max <= 0) return { max: 1, ticks: [0, 1] };
+    if (max <= 4) {
+      const top = Math.ceil(max);
+      return { max: top, ticks: Array.from({ length: top + 1 }, (_, index) => index) };
+    }
+    const targetTicks = 4;
+    const rawStep = max / targetTicks;
+    const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+    const residual = rawStep / magnitude;
+    const niceResidual = residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10;
+    const step = niceResidual * magnitude;
+    const top = step * targetTicks;
+    return { max: top, ticks: Array.from({ length: targetTicks + 1 }, (_, index) => index * step) };
+  }
+
+  function mgmtCompact(value) {
+    const number = W.num(value);
+    if (number >= 100000000) return (number / 100000000).toFixed(1).replace(/\.0$/, '') + '亿';
+    if (number >= 10000) return (number / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+    if (number >= 1000) return (number / 1000).toFixed(1).replace(/\.0$/, '') + '千';
+    return W.fmtQty(number);
+  }
+
+  function mgmtLegend(items, shape) {
+    const cls = shape === 'line' ? 'mgmt-legend-line' : 'mgmt-legend-dot';
+    return `<div class="mgmt-chart-legend">${items.map(item => `<span><i class="${cls}" style="background:${item.color}"></i>${W.esc(item.label)}</span>`).join('')}</div>`;
+  }
+
+  function mgmtChartEmpty(text) {
+    return `<div class="mgmt-chart-empty">${W.esc(text)}</div>`;
+  }
+
+  function mgmtGroupedBarChart(rows) {
+    const data = rows.filter(row => row.purchaseQty > 0 || row.consumptionQty > 0);
+    if (!data.length) return mgmtChartEmpty('所选时间与部门条件下暂无请购或消耗数据');
+    const width = Math.max(720, data.length * 180 + 100), height = 320, left = 62, right = 24, top = 30, bottom = 48;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const scale = mgmtAxisScale(Math.max(1, ...data.flatMap(row => [row.purchaseQty, row.consumptionQty])));
+    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
+    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
+    const groupW = plotW / data.length;
+    const barW = Math.min(54, Math.max(16, groupW * 0.22));
+    const gap = 8;
+    const bars = data.map((row, index) => {
+      const centerX = left + groupW * (index + 0.5);
+      const xStart = centerX - (barW * 2 + gap) / 2;
+      const rects = MGMT_BAR_SERIES.map((item, seriesIndex) => {
+        const value = W.num(row[item.key]);
+        const x = xStart + seriesIndex * (barW + gap);
+        const y = yAt(value);
+        const barHeight = Math.max(0, yAt(0) - y);
+        const count = item.key === 'purchaseQty' ? row.purchaseCount : row.consumptionCount;
+        const tip = `${row.dept} · ${item.label}：${W.fmtQty(value)}（${count} 笔）`;
+        return `<rect class="mgmt-bar" data-mgmt-series="${item.key}" data-mgmt-chart-dept="${W.esc(row.dept)}" data-mgmt-value="${value}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="3" fill="${item.color}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${value > 0 ? `<text class="mgmt-bar-label" x="${x + barW / 2}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(value))}</text>` : ''}`;
+      }).join('');
+      return `${rects}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.dept)}</text>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell">${mgmtLegend(MGMT_BAR_SERIES, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-mgmt-chart="department" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按部门展示请购量与消耗量对比">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function mgmtStackedBarChart(rows) {
+    const data = rows.filter(row => row.phase2Qty > 0 || row.phase3Qty > 0 || row.otherQty > 0);
+    if (!data.length) return mgmtChartEmpty('所选时间与部门条件下暂无下发明细');
+    const hasOther = data.some(row => row.otherQty > 0);
+    const parts = [
+      { key: 'phase2Qty', label: '二期下发', color: '#0ea5e9' },
+      { key: 'phase3Qty', label: '三期下发', color: '#10b981' }
+    ];
+    if (hasOther) parts.push({ key: 'otherQty', label: '其他期别', color: '#94a3b8' });
+    const width = Math.max(720, data.length * 180 + 100), height = 320, left = 62, right = 24, top = 30, bottom = 48;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const totals = data.map(row => row.phase2Qty + row.phase3Qty + row.otherQty);
+    const scale = mgmtAxisScale(Math.max(1, ...totals));
+    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
+    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
+    const groupW = plotW / data.length;
+    const barW = Math.min(64, Math.max(22, groupW * 0.42));
+    const bars = data.map((row, index) => {
+      const centerX = left + groupW * (index + 0.5);
+      const x = centerX - barW / 2;
+      let base = 0;
+      const segments = parts.map(part => {
+        const value = W.num(row[part.key]);
+        if (value <= 0) return '';
+        const y0 = yAt(base), y1 = yAt(base + value);
+        base += value;
+        const tip = `${row.dept} · ${part.label}：${W.fmtQty(value)}`;
+        return `<rect class="mgmt-bar" data-mgmt-series="${part.key}" data-mgmt-chart-dept="${W.esc(row.dept)}" data-mgmt-value="${value}" x="${x}" y="${y1}" width="${barW}" height="${Math.max(1, y0 - y1)}" rx="2" fill="${part.color}" stroke="#fff" stroke-width="1" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>`;
+      }).join('');
+      const total = base;
+      return `${segments}${total > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, yAt(total) - 6)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.dept)}</text>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell">${mgmtLegend(parts, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-mgmt-chart="phase-stack" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按部门展示二期和三期下发量构成">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function mgmtTrendChart(points) {
+    const hasData = points.some(point => point.purchaseQty > 0 || point.consumptionQty > 0 || point.phase2Qty > 0 || point.phase3Qty > 0);
+    if (!hasData) return mgmtChartEmpty('所选时间与部门条件下暂无月度趋势数据');
+    const width = Math.max(1400, points.length * 100 + 120), height = 320, left = 62, right = 24, top = 30, bottom = 46;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const scale = mgmtAxisScale(Math.max(1, ...points.flatMap(point => MGMT_TREND_SERIES.map(series => point[series.key]))));
+    const xAt = index => points.length <= 1 ? left + plotW / 2 : left + index * plotW / (points.length - 1);
+    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
+    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
+    const sameYear = new Set(points.map(point => point.month.slice(0, 4))).size === 1;
+    const xLabels = points.map((point, index) => {
+      const label = sameYear ? `${Number(point.month.slice(5))}月` : point.month.slice(2);
+      return `<text x="${xAt(index)}" y="${height - 18}" text-anchor="middle" class="mgmt-axis-label">${W.esc(label)}</text>`;
+    }).join('');
+    const lines = MGMT_TREND_SERIES.map(series => {
+      const pointsText = points.map((point, index) => `${xAt(index)},${yAt(point[series.key])}`).join(' ');
+      const dots = points.map((point, index) => {
+        const tip = `${point.month} · ${series.label}：${W.fmtQty(point[series.key])}`;
+        return `<circle class="mgmt-trend-point" cx="${xAt(index)}" cy="${yAt(point[series.key])}" r="4" fill="${series.color}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></circle>`;
+      }).join('');
+      return `<g data-mgmt-series="${series.key}"><polyline points="${pointsText}" fill="none" stroke="${series.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}</g>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell">${mgmtLegend(MGMT_TREND_SERIES, 'line')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-mgmt-chart="trend" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="月度请购量、消耗量及二期和三期下发趋势">${grid}${xLabels}${lines}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function mgmtMaterialDetailTable(rows) {
+    if (!rows.length) return '<p class="empty">所选时间与部门条件下暂无下发明细</p>';
+    const body = rows.map(row => `<tr data-mgmt-material-row="${W.esc(row.key)}">
+      <td><b>${W.esc(row.materialName)}</b>${row.materialCode ? `<br><span class="muted">${W.esc(row.materialCode)}</span>` : ''}</td>
+      <td>${W.esc(row.materialSpec || '—')}</td>
+      <td>${W.esc(row.unit || '—')}</td>
+      <td class="num-cell">${W.fmtQty(row.phase2Qty)}</td>
+      <td class="num-cell">${W.fmtQty(row.phase3Qty)}</td>
+      <td class="num-cell"><b>${W.fmtQty(row.qty)}</b></td>
+      <td class="num-cell">${row.count}</td>
+      <td>${W.esc(row.latestDate || '—')}</td>
+    </tr>`).join('');
+    return `<div class="twrap mgmt-detail-table-wrap"><table class="mgmt-detail-table"><thead><tr><th>物料</th><th>规格型号</th><th>单位</th><th>二期数量</th><th>三期数量</th><th>下发总量</th><th>下发笔数</th><th>最近下发</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  function mgmtDispatchDetailTable(details) {
+    if (!details.length) return '<p class="empty">所选时间与部门条件下暂无该期下发明细</p>';
+    const body = details.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map(detail => `<tr data-mgmt-dispatch-row="${W.esc(detail.id)}">
+      <td>${W.esc(detail.date || '—')}</td>
+      <td>${W.esc(detail.dept || '—')}</td>
+      <td><b>${W.esc(detail.materialName)}</b>${detail.materialCode ? `<br><span class="muted">${W.esc(detail.materialCode)}</span>` : ''}</td>
+      <td>${W.esc(detail.materialSpec || '—')}</td>
+      <td class="num-cell"><b>${W.fmtQty(detail.qty)}</b></td>
+      <td>${W.esc(detail.unit || '—')}</td>
+      <td>${W.esc(detail.region || '—')}</td>
+      <td>${W.esc(detail.claimant || '—')}</td>
+      <td>${detail.signoffStatus === '已电子签字' ? '<span class="tag green">已电子签字</span>' : '<span class="tag yellow">待领用确认</span>'}</td>
+    </tr>`).join('');
+    return `<div class="twrap mgmt-detail-table-wrap"><table class="mgmt-detail-table"><thead><tr><th>下发日期</th><th>部门</th><th>物料</th><th>规格型号</th><th>下发数量</th><th>单位</th><th>分发区域</th><th>领用人</th><th>电子签字</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  function bindManagementChartTips(root) {
+    root.querySelectorAll('.mgmt-chart-shell').forEach(shell => {
+      const tooltip = shell.querySelector('.mgmt-chart-tooltip');
+      if (!tooltip) return;
+      const show = event => {
+        const node = event.currentTarget;
+        tooltip.textContent = node.dataset.mgmtTip || '';
+        const rect = shell.getBoundingClientRect();
+        const left = Math.max(8, Math.min(Math.max(8, rect.width - 230), event.clientX - rect.left + 12));
+        const top = Math.max(8, Math.min(Math.max(8, rect.height - 52), event.clientY - rect.top + 12));
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+        tooltip.classList.add('show');
+      };
+      shell.querySelectorAll('[data-mgmt-tip]').forEach(node => {
+        node.addEventListener('mouseenter', show);
+        node.addEventListener('mousemove', show);
+        node.addEventListener('mouseleave', () => tooltip.classList.remove('show'));
+      });
+    });
+  }
+
+  function renderManagementDashboard() {
+    const pane = $('#pane-management');
+    if (!FILTER.mgmtStart) FILTER.mgmtStart = W.thisMonth();
+    if (!FILTER.mgmtEnd) FILTER.mgmtEnd = FILTER.mgmtStart;
+    if (FILTER.mgmtEnd < FILTER.mgmtStart) FILTER.mgmtEnd = FILTER.mgmtStart;
+    const currentMonth = W.thisMonth();
+    const allPurchases = W.list('purchases');
+    const allConsumption = dashboardConsumptionDetails();
+    const departments = [...new Set([...mgmtDepartmentNames(allPurchases, allConsumption), ...FILTER.mgmtDepts])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const filters = { start: FILTER.mgmtStart, end: FILTER.mgmtEnd, departments: FILTER.mgmtDepts };
+    const purchases = mgmtFilteredPurchases(allPurchases, filters);
+    const consumption = mgmtFilteredConsumption(allConsumption, filters);
+    const overview = mgmtOverview(purchases, consumption);
+    const departmentRows = mgmtDepartmentRows(departments, purchases, consumption, FILTER.mgmtDepts);
+    const trendPoints = mgmtTrendPoints(purchases, consumption, filters.start, filters.end);
+    const materialRows = mgmtMaterialRows(consumption);
+    const phase2Details = consumption.filter(detail => detail.phase === '二期');
+    const phase3Details = consumption.filter(detail => detail.phase === '三期');
+    const singleMonth = filters.start === filters.end;
+    const currentPeriod = singleMonth && filters.start === currentMonth;
+    const periodPrefix = currentPeriod ? '本月' : singleMonth ? `${Number(filters.start.slice(5))}月` : '所选期间';
+    const periodRange = singleMonth ? filters.start : `${filters.start} 至 ${filters.end}`;
+    const activeMode = MGMT_DETAIL_MODES.some(item => item.key === FILTER.mgmtDetailMode) ? FILTER.mgmtDetailMode : 'material';
+    FILTER.mgmtDetailMode = activeMode;
+    const selectedDepartments = new Set(FILTER.mgmtDepts);
+    const deptChips = [
+      `<button type="button" class="mgmt-dept-chip ${selectedDepartments.size ? '' : 'active'}" data-mgmt-dept="" aria-pressed="${selectedDepartments.size ? 'false' : 'true'}">全部</button>`,
+      ...departments.map(dept => `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(dept) ? 'active' : ''}" data-mgmt-dept="${W.esc(dept)}" aria-pressed="${selectedDepartments.has(dept) ? 'true' : 'false'}">${W.esc(dept)}</button>`)
+    ].join('');
+    const tabs = MGMT_DETAIL_MODES.map(mode => `<button type="button" class="mgmt-detail-tab ${activeMode === mode.key ? 'active' : ''}" data-mgmt-detail="${mode.key}" role="tab" aria-selected="${activeMode === mode.key ? 'true' : 'false'}">${W.esc(mode.label)}</button>`).join('');
+    let detailSummary = '';
+    let detailHtml = '';
+    if (activeMode === 'material') {
+      detailSummary = `${materialRows.length} 种物料 · ${overview.consumptionCount} 笔下发 · 数量 ${W.fmtQty(overview.consumptionQty)}`;
+      detailHtml = mgmtMaterialDetailTable(materialRows);
+    } else if (activeMode === 'phase2') {
+      detailSummary = `${overview.phase2Count} 笔下发 · 数量 ${W.fmtQty(overview.phase2Qty)}`;
+      detailHtml = mgmtDispatchDetailTable(phase2Details);
+    } else {
+      detailSummary = `${overview.phase3Count} 笔下发 · 数量 ${W.fmtQty(overview.phase3Qty)}`;
+      detailHtml = mgmtDispatchDetailTable(phase3Details);
+    }
+    pane.innerHTML = `
+      <div class="card mgmt-filter-card">
+        <div class="mgmt-filter-head">
+          <div><h3>管理看板</h3><span class="muted">大盘看总量 · 图表看对比与构成 · 明细按下钻补充</span></div>
+          <span class="mgmt-period-badge">统计区间 ${W.esc(periodRange)} · 数量口径</span>
+        </div>
+        <div class="mgmt-filter-bar">
+          <label>开始月份<input type="month" id="mgmtStart" value="${W.esc(filters.start)}"></label>
+          <label>结束月份<input type="month" id="mgmtEnd" value="${W.esc(filters.end)}"></label>
+          <div class="mgmt-dept-group"><span class="mgmt-filter-label">部门（可多选）</span><div class="mgmt-dept-chips">${deptChips}</div></div>
+          <button type="button" class="btn sm" id="mgmtReset">重置本月</button>
+        </div>
+      </div>
+      <div class="mgmt-kpi-grid">
+        <div class="mgmt-kpi blue" data-mgmt-kpi="purchase"><span class="l">${W.esc(periodPrefix)}请购数量</span><span class="v">${W.fmtQty(overview.purchaseQty)}</span><span class="s">${overview.purchaseCount} 笔申领</span></div>
+        <div class="mgmt-kpi orange" data-mgmt-kpi="consumption"><span class="l">${W.esc(periodPrefix)}消耗总数</span><span class="v">${W.fmtQty(overview.consumptionQty)}</span><span class="s">${overview.consumptionCount} 笔下发</span></div>
+        <div class="mgmt-kpi cyan" data-mgmt-kpi="phase2"><span class="l">二期下发总量</span><span class="v">${W.fmtQty(overview.phase2Qty)}</span><span class="s">${overview.phase2Count} 笔</span></div>
+        <div class="mgmt-kpi green" data-mgmt-kpi="phase3"><span class="l">三期下发总数</span><span class="v">${W.fmtQty(overview.phase3Qty)}</span><span class="s">${overview.phase3Count} 笔</span></div>
+      </div>
+      <div class="mgmt-chart-grid">
+        <div class="card mgmt-chart-card"><h3>按部门：请购量与消耗量对比</h3>${mgmtGroupedBarChart(departmentRows)}</div>
+        <div class="card mgmt-chart-card"><h3>按部门：二期 / 三期下发构成</h3>${mgmtStackedBarChart(departmentRows)}</div>
+      </div>
+      <div class="card mgmt-chart-card mgmt-trend-card"><h3>月度趋势</h3>${mgmtTrendChart(trendPoints)}</div>
+      <div class="card mgmt-detail-card">
+        <div class="mgmt-detail-head">
+          <div><h3>下发明细</h3><span class="muted">${W.esc(detailSummary)}</span></div>
+          <div class="mgmt-detail-tabs" role="tablist" aria-label="下发明细切换">${tabs}</div>
+        </div>
+        <div class="mgmt-detail-body">${detailHtml}</div>
+      </div>`;
+    const applyTimeFilter = () => {
+      let start = $('#mgmtStart').value || W.thisMonth();
+      let end = $('#mgmtEnd').value || start;
+      if (end < start) [start, end] = [end, start];
+      FILTER.mgmtStart = start;
+      FILTER.mgmtEnd = end;
+      W.renderAll();
+    };
+    $('#mgmtStart').onchange = applyTimeFilter;
+    $('#mgmtEnd').onchange = applyTimeFilter;
+    $('#mgmtReset').onclick = () => {
+      FILTER.mgmtStart = W.thisMonth();
+      FILTER.mgmtEnd = W.thisMonth();
+      FILTER.mgmtDepts = [];
+      W.renderAll();
+    };
+    pane.querySelectorAll('[data-mgmt-dept]').forEach(button => button.onclick = () => {
+      const dept = button.dataset.mgmtDept || '';
+      if (!dept) FILTER.mgmtDepts = [];
+      else {
+        const next = new Set(FILTER.mgmtDepts);
+        if (next.has(dept)) next.delete(dept); else next.add(dept);
+        FILTER.mgmtDepts = [...next].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+      }
+      W.renderAll();
+    });
+    pane.querySelectorAll('[data-mgmt-detail]').forEach(button => button.onclick = () => {
+      FILTER.mgmtDetailMode = button.dataset.mgmtDetail;
+      W.renderAll();
+    });
+    bindManagementChartTips(pane);
   }
 
   /* ================= 物料档案 ================= */
@@ -2755,7 +3178,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.28服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.29服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -3596,7 +4019,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -3609,6 +4032,7 @@
       if (!W.me().name) ensureIdentity();
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
+        case 'management': renderManagementDashboard(); break;
         case 'dashboard': renderDashboard(); break;
         case 'materials': renderMaterials(); break;
         case 'purchases': renderPurchases(); break;
@@ -3639,7 +4063,11 @@
     dashboardConsumptionDetails,
     filterDashboardConsumptionDetails,
     summarizeDashboardConsumptionDetails,
-    dashboardOverview
+    dashboardOverview,
+    mgmtOverview,
+    mgmtDepartmentRows,
+    mgmtTrendPoints,
+    mgmtMaterialRows
   });
-  switchTab(['dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
+  switchTab(['management', 'dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
 })();
