@@ -184,6 +184,9 @@ try {
   const adminHeaders = (await page.locator('.purchase-ledger-table thead th').allTextContents()).join('|');
   for (const label of ['No', '存货编码', '存货名称', '规格', '描述', '单位', '申购数量', '月消耗量', '上月剩余量', '提需部门', '具体用途']) assert.ok(adminHeaders.includes(label), label);
   for (const label of ['申请课级单位', '项目阶段', '线体需求', '现有数量']) assert.ok(!adminHeaders.includes(label), label);
+  assert.equal(await page.locator('.purchase-ledger-table tbody tr').count(), 2);
+  assert.equal(await page.locator('.purchase-ledger-table tbody tr', { hasText: 'CL-IMPORT' }).count(), 0);
+  assert.equal(await page.locator('#buyUnit').count(), 0);
   const adminRow = page.locator('.purchase-ledger-table tbody tr', { hasText: 'ADMIN-A' });
   const adminCells = await adminRow.locator('td').allTextContents();
   assert.equal(adminCells[1].trim(), 'ADMIN-A');
@@ -199,11 +202,12 @@ try {
 
   await page.locator('[data-purchase-template="oa"]').click();
   await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="oa"]'));
-  const adminInOaCells = await page.locator('.purchase-ledger-table tbody tr', { hasText: 'ADMIN-A' }).locator('td').allTextContents();
-  assert.equal(adminInOaCells[1].trim(), '');
-  assert.equal(adminInOaCells[15].trim(), '');
-  assert.equal(adminInOaCells[16].trim(), '');
-  assert.match(adminInOaCells[27], /用途A/);
+  assert.equal(await page.locator('#buyUnit').count(), 1);
+  assert.equal(await page.locator('.purchase-ledger-table tbody tr').count(), 3);
+  assert.equal(await page.locator('.purchase-ledger-table tbody tr', { hasText: 'ADMIN-A' }).count(), 0);
+  const oaHeaders = (await page.locator('.purchase-ledger-table thead th').allTextContents()).join('|');
+  assert.match(oaHeaders, /申请课级单位/);
+  assert.ok(!oaHeaders.includes('月消耗量'));
 
   await page.locator('[data-purchase-template="admin"]').click();
   await page.waitForFunction(() => document.querySelector('.purchase-ledger-table[data-purchase-template-type="admin"]'));
@@ -216,11 +220,13 @@ try {
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     const sheets = await window.WZ.xlsxRead(bytes);
-    return { ledgerHeaders: sheets['申领台账'][0], templateHeaders: sheets['导入模板'][0] };
+    return { ledgerRows: sheets['申领台账'], templateHeaders: sheets['导入模板'][0] };
   }, bytes.toString('base64'));
-  assert.ok(exported.ledgerHeaders.includes('月消耗量'));
+  assert.ok(exported.ledgerRows[0].includes('月消耗量'));
   assert.ok(exported.templateHeaders.includes('月消耗量'));
-  assert.ok(!exported.ledgerHeaders.includes('申请课级单位'));
+  assert.ok(!exported.ledgerRows[0].includes('申请课级单位'));
+  assert.equal(exported.ledgerRows.length, 3);
+  assert.ok(exported.ledgerRows.slice(1).every(row => ['ADMIN-A', 'ADMIN-B'].includes(String(row[1]).trim())));
   assert.deepEqual(pageErrors, []);
   console.log('PASS 申领导入：OA/行政模板选择、严格表头校验、自动映射、待补充标记与手动清理');
 } finally {

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.31 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.32 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.31 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.32 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1900,9 +1900,9 @@
     return result;
   }
 
-  function purchaseDuplicatePlan() {
+  function purchaseDuplicatePlan(templateType) {
     const groups = new Map();
-    W.list('purchases').forEach(purchase => {
+    W.list('purchases').filter(purchase => !templateType || purchaseTemplateTypeOf(purchase) === templateType).forEach(purchase => {
       const key = purchase.importKey || W.purchaseImportKey(purchase, W.get('materials', purchase.mid));
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(purchase);
@@ -1940,13 +1940,17 @@
 
   function openDuplicateCleanup() {
     if (!(W.SYNC.admin || W.SYNC.systemAdmin)) { W.toast('重复项清理仅管理员可执行'); return; }
-    const plan = purchaseDuplicatePlan();
+    const templateType = FILTER.buyTemplate === 'oa' || FILTER.buyTemplate === 'admin'
+      ? FILTER.buyTemplate
+      : purchaseResolveTemplate(W.list('purchases').filter(purchase => W.inScope('purchases', purchase)));
+    const templateLabel = purchaseTemplateLabel(templateType);
+    const plan = purchaseDuplicatePlan(templateType);
     if (!plan.groups.length) { W.toast('没有发现重复申领'); return; }
     const blockedNote = plan.blockedGroups.length
       ? `<p class="note warn">有 ${plan.blockedGroups.length} 组重复记录已经关联到货/签收/分发，系统不会自动删除，请逐条核对。</p>`
       : '';
-    openModal(modalShell('🧹 清理重复申领', `
-      <p>发现 <b>${plan.groups.length}</b> 组重复申领，共 <b>${plan.groups.reduce((sum, group) => sum + group.size, 0)}</b> 条记录。</p>
+    openModal(modalShell(`🧹 清理重复申领（${W.esc(templateLabel)}）`, `
+      <p>当前仅检查 <b>${W.esc(templateLabel)}</b> 记录：发现 <b>${plan.groups.length}</b> 组重复申领，共 <b>${plan.groups.reduce((sum, group) => sum + group.size, 0)}</b> 条记录。</p>
       <p>可安全清理 <b class="tag yellow">${plan.deletable.length}</b> 条；保留每组最早或流程进度最高的一条。</p>
       ${blockedNote}
       <p class="muted">清理前请先在“设置 · 数据备份”下载整库备份。清理操作会写入操作日志，无法撤销。</p>
@@ -1956,11 +1960,11 @@
     button.onclick = () => {
       if (!confirm(`确认删除 ${plan.deletable.length} 条重复申领？`)) return;
       plan.deletable.forEach(purchase => W.remove('purchases', purchase.id, '清理重复导入申领'));
-      W.logOp('清理', 'purchases', '', `清理重复申领 ${plan.deletable.length} 条，保留 ${plan.safeGroups.length} 组唯一记录`);
+      W.logOp('清理', 'purchases', '', `清理${templateLabel}重复申领 ${plan.deletable.length} 条，保留 ${plan.safeGroups.length} 组唯一记录`);
       W.saveState();
       W.renderAll();
       openModal(modalShell('✅ 重复申领已清理', `
-        <p>已删除 <b class="tag green">${plan.deletable.length}</b> 条重复申领。</p>
+        <p>已删除 <b class="tag green">${plan.deletable.length}</b> 条${W.esc(templateLabel)}重复申领。</p>
         ${plan.blockedGroups.length ? `<p class="note warn">仍有 ${plan.blockedGroups.length} 组已关联后续流程，未自动删除。</p>` : ''}
       `, '<button class="btn pri" onclick="closeModal()">完成</button>'));
       W.toast(`已清理重复申领 ${plan.deletable.length} 条`);
@@ -2121,18 +2125,21 @@
     const canDedupe = W.SYNC.admin || W.SYNC.systemAdmin;
     const month = FILTER.buy;
     const q = FILTER.buyMat || '';
-    const unit = FILTER.buyUnit || '';
     const scopedPurchases = W.list('purchases').filter(p => W.inScope('purchases', p));
-    const requestUnits = [...new Set(scopedPurchases.map(p => String(p.oaRequestUnit || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
-    const hasBlankRequestUnit = scopedPurchases.some(p => !String(p.oaRequestUnit || '').trim());
-    const items = scopedPurchases
+    const templateType = purchaseResolveTemplate(scopedPurchases);
+    const templateLabel = purchaseTemplateLabel(templateType);
+    const templatePurchases = scopedPurchases.filter(purchase => purchaseTemplateTypeOf(purchase) === templateType);
+    const unit = templateType === 'oa' ? (FILTER.buyUnit || '') : '';
+    const requestUnits = templateType === 'oa'
+      ? [...new Set(templatePurchases.map(p => String(p.oaRequestUnit || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+      : [];
+    const hasBlankRequestUnit = templateType === 'oa' && templatePurchases.some(p => !String(p.oaRequestUnit || '').trim());
+    const items = templatePurchases
       .filter(p => W.inMonth(p.date, month))
       .filter(p => !q || (W.get('materials', p.mid) || {}).name === q)
       .filter(p => !unit || (unit === '__blank__' ? !String(p.oaRequestUnit || '').trim() : String(p.oaRequestUnit || '').trim() === unit))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const sc = W.scopeInfo();
-    const templateType = purchaseResolveTemplate(items);
-    const templateLabel = purchaseTemplateLabel(templateType);
     const purchaseColumns = purchaseColumnMeta(templateType);
     const purchaseTableWidth = purchaseColumns.reduce((sum, column) => sum + column.width, 0);
     const purchaseColgroup = `<colgroup>${purchaseColumns.map(column => `<col style="width:${column.width}px">`).join('')}</colgroup>`;
@@ -2168,7 +2175,7 @@
         return `<td class="${purchaseColumnClass(column)}" title="${W.esc(value)}"><div class="purchase-cell">${W.esc(value)}</div></td>`;
       }).join('');
       return `<tr>${businessCells}<td class="purchase-col"><div class="purchase-cell">${W.esc(W.purchaseRequestSource(p))}</div></td><td class="purchase-col purchase-status-cell">${approvalTag(status)}<br>${deliveryTag}</td><td class="purchase-col purchase-num-cell">${W.fmtQty(arrived)}</td><td class="purchase-col"><div class="purchase-cell">${W.esc(reviewerText)}</div></td><td class="purchase-col"><div class="purchase-cell">${W.esc(approverText)}</div></td><td class="purchase-col purchase-action-cell">${purchaseActionHtml(p)}</td></tr>`;
-    }).join('') || `<tr><td colspan="${purchaseColumns.length}" class="empty">本月暂无申领记录</td></tr>`;
+    }).join('') || `<tr><td colspan="${purchaseColumns.length}" class="empty">当前筛选条件下暂无${W.esc(templateLabel)}记录</td></tr>`;
     const headerCells = purchaseColumns
       .map((column, index) => index === 0
         ? `<th class="${purchaseColumnClass(column)}"><label class="batch-check" title="全选当前可批量处理的单据"><input type="checkbox" id="batchSelectAll" ${hasBatchActions ? '' : 'disabled'}> ${W.esc(column.label)}</label></th>`
@@ -2192,7 +2199,7 @@
     pane.innerHTML = `<div class="card purchase-ledger-card"><h3>🛒 申领台账
       <span class="sp">
         <input type="month" id="buyMonth" value="${month === 'all' ? W.thisMonth() : month}">
-        <select id="buyUnit"><option value="">全部申请课级单位</option>${unitOpts}</select>
+        ${templateType === 'oa' ? `<select id="buyUnit"><option value="">全部申请课级单位</option>${unitOpts}</select>` : ''}
         <select id="buyMat"><option value="">全部物料</option>${matOpts}</select>
         <button class="btn sm" id="buyAll">全部月份</button>
         <button class="btn sm" id="btnPurchaseExport">⬇ 导出 Excel</button>
@@ -2206,11 +2213,13 @@
       <p class="muted">申领流程按成员名单自动路由：两级审批为“待审核 → 待核准 → 已核准”，直接核准从“待核准”开始，仅审核在审核通过后完成。进入到货流程后按实际到货、签收和分发继续追溯。</p>
       <div class="twrap purchase-ledger-scroll"><table class="purchase-ledger-table" data-purchase-template-type="${templateType}" style="min-width:${purchaseTableWidth}px">${purchaseColgroup}<thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#buyMonth').onchange = e => { FILTER.buy = e.target.value || 'all'; W.renderAll(); };
-    $('#buyUnit').onchange = e => { FILTER.buyUnit = e.target.value; W.renderAll(); };
+    const unitSelect = $('#buyUnit');
+    if (unitSelect) unitSelect.onchange = e => { FILTER.buyUnit = e.target.value; W.renderAll(); };
     $('#buyMat').onchange = e => { FILTER.buyMat = e.target.value; W.renderAll(); };
     $('#buyAll').onclick = () => { FILTER.buy = 'all'; W.renderAll(); };
     pane.querySelectorAll('[data-purchase-template]').forEach(button => button.onclick = () => {
       FILTER.buyTemplate = button.dataset.purchaseTemplate === 'admin' ? 'admin' : 'oa';
+      FILTER.buyUnit = '';
       W.renderAll();
     });
     $('#btnPurchaseExport').onclick = () => purchaseExport(items, month, templateType);
@@ -3383,7 +3392,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.31服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.32服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
