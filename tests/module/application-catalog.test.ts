@@ -36,10 +36,10 @@ describe("application catalog", () => {
   it("exposes the material trace application through the portal launch route", () => {
     expect(getApplication("wuzhi-trace")).toMatchObject({
       name: "物资申领与消耗追溯",
-      version: "V1.2.27",
+      version: "V1.2.28",
       status: "available",
       summary:
-        "支持成员多区域、到货多选批量登记与签收、物料批量下发、分发领用批量电子签字、申领两级审批、OA/行政双模板导入、区域统计看板和台账导出。",
+        "支持成员多区域、批量到货签收与下发、批量电子签字、申领两级审批、OA/行政双模板导入、按月请购消耗数量汇总、二期/三期分部门下发明细联动筛选和导出。",
       href: "/apps/wuzhi-trace",
       runtimeHref: "/apps/wuzhi-trace/launch",
     });
