@@ -45,9 +45,9 @@ const applications: readonly PortalApplication[] = [
     name: "物资申领与消耗追溯",
     shortName: "物资追溯",
     summary:
-      "支持成员多区域、批量到货签收与下发、批量电子签字、申领两级审批、OA/行政双模板导入与表头自动匹配、模板视图记录隔离、总览仪表盘分层下钻与导出、多级部门联动筛选、对比图表和台账导出。",
+      "支持成员多区域、批量到货签收与下发、批量电子签字、申领两级审批、OA/行政双模板导入与表头自动匹配、模板视图记录隔离、总览仪表盘行政用品/OA耗材分类卡、分层下钻与导出、多级部门联动筛选、对比图表和台账导出。",
     category: "物资管理",
-    version: "V1.2.33",
+    version: "V1.2.34",
     owner: "品质部",
     status: "available",
     href: "/apps/wuzhi-trace",

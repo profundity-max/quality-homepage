@@ -73,12 +73,20 @@ try {
   await page.waitForFunction(() => document.querySelector('.ov-kpi-grid'));
   const kpi = async key => Number((await page.locator(`[data-ov-kpi="${key}"] .v`).textContent()).trim());
   const kpiText = async key => (await page.locator(`[data-ov-kpi="${key}"]`).textContent()).replace(/\s+/g, ' ');
+  const categoryValue = async (type, metric) => Number((await page.locator(`[data-ov-category="${type}"] [data-ov-category-metric="${metric}"] .v`).textContent()).trim());
+  const categoryText = async type => (await page.locator(`[data-ov-category="${type}"]`).textContent()).replace(/\s+/g, ' ');
   assert.equal(await kpi('purchase'), 350);
   assert.equal(await kpi('consumption'), 170);
   assert.equal(await kpi('dispatch'), 230);
-  assert.match(await kpiText('purchase'), /当月总请购量.*行政采购 100.*OA采购 250/);
-  assert.match(await kpiText('consumption'), /当月总消耗量.*行政采购 80.*OA采购 90/);
-  assert.match(await kpiText('dispatch'), /当月总下发量.*行政采购 80.*OA采购 150/);
+  assert.match(await kpiText('purchase'), /当月总请购量.*行政用品 100.*OA耗材 250/);
+  assert.match(await kpiText('consumption'), /当月总消耗量.*行政用品 80.*OA耗材 90/);
+  assert.match(await kpiText('dispatch'), /当月总下发量.*行政用品 80.*OA耗材 150/);
+  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'dispatch'), 80);
+  assert.equal(await categoryValue('oa', 'consumption'), 90);
+  assert.equal(await categoryValue('oa', 'dispatch'), 150);
+  assert.match(await categoryText('admin'), /行政用品.*当月消耗总数量.*80.*当月下发总数量.*80/);
+  assert.match(await categoryText('oa'), /OA耗材.*当月消耗总数量.*90.*当月下发总数量.*150/);
 
   const chart = name => page.locator(`svg[data-ov-chart="${name}"]`);
   assert.equal(await chart('type').count(), 1);
@@ -103,13 +111,13 @@ try {
   assert.ok(phaseSegments.some(item => item.dept === '实验室' && item.value === 50));
 
   await page.locator('svg[data-ov-chart="type"] rect[data-ov-type="admin"][data-ov-metric="purchaseQty"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('行政采购 · 部门明细'));
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('行政用品 · 部门明细'));
   assert.equal(await page.locator('#modalBox [data-ov-drill-dept="OQC"]').count(), 1);
   const typeDrillText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
   assert.match(typeDrillText, /请购量\s*100/);
   assert.match(typeDrillText, /下发量\s*80/);
   await page.locator('#modalBox [data-ov-drill-dept="OQC"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('OQC · 行政采购 · 二期/三期下发明细'));
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('OQC · 行政用品 · 二期/三期下发明细'));
   const deptDrillText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
   assert.match(deptDrillText, /二期下发量\s*80/);
   assert.match(deptDrillText, /OQC手套/);
@@ -137,13 +145,17 @@ try {
   await page.getByRole('button', { name: '返回看板' }).click();
 
   await page.locator('svg[data-ov-chart="department"] rect[data-ov-dept="AIM"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('AIM · 全部采购类型 · 二期/三期下发明细'));
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('AIM · 全部用品分类 · 二期/三期下发明细'));
   assert.match((await page.locator('#modalBox').textContent()).replace(/\s+/g, ' '), /三期下发量\s*100/);
   await page.getByRole('button', { name: '返回看板' }).click();
   await page.waitForFunction(() => document.querySelector('#ovDept')?.value === 'AIM');
   assert.equal(await kpi('purchase'), 200);
   assert.equal(await kpi('consumption'), 60);
   assert.equal(await kpi('dispatch'), 100);
+  assert.equal(await categoryValue('admin', 'consumption'), 0);
+  assert.equal(await categoryValue('admin', 'dispatch'), 0);
+  assert.equal(await categoryValue('oa', 'consumption'), 60);
+  assert.equal(await categoryValue('oa', 'dispatch'), 100);
   assert.match((await page.locator('.ov-phase-card').textContent()).replace(/\s+/g, ' '), /三期 100（100\.0%）/);
   assert.equal(await chart('department').locator('rect[data-ov-click="dept"]').count(), 1);
 
@@ -153,6 +165,10 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '100');
   assert.equal(await kpi('consumption'), 80);
   assert.equal(await kpi('dispatch'), 80);
+  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'dispatch'), 80);
+  assert.equal(await categoryValue('oa', 'consumption'), 0);
+  assert.equal(await categoryValue('oa', 'dispatch'), 0);
   assert.equal(await chart('type').locator('rect[data-ov-type="oa"]').count(), 0);
   const adminDeptBars = await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })).filter(item => item.value > 0));
   assert.deepEqual(adminDeptBars, [{ dept: 'OQC', value: 80 }]);
@@ -167,12 +183,25 @@ try {
   await page.locator('#ovEnd').fill(months.previous);
   await page.locator('#ovEnd').dispatchEvent('change');
   await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '30');
+  assert.equal(await kpi('purchase'), 30);
   assert.equal(await kpi('consumption'), 0);
   assert.equal(await kpi('dispatch'), 30);
+  assert.equal(await categoryValue('admin', 'consumption'), 0);
+  assert.equal(await categoryValue('oa', 'consumption'), 0);
+  assert.equal(await categoryValue('oa', 'dispatch'), 30);
   await page.locator('[data-ov-range="month"]').click();
   await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '350');
   assert.equal(await kpi('consumption'), 170);
   assert.equal(await kpi('dispatch'), 230);
+  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'dispatch'), 80);
+  assert.equal(await categoryValue('oa', 'consumption'), 90);
+  assert.equal(await categoryValue('oa', 'dispatch'), 150);
+
+  await page.locator('[data-ov-category="admin"] [data-ov-category-drill]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('行政用品 · 部门明细'));
+  await page.getByRole('button', { name: '返回看板' }).click();
+  await page.waitForFunction(() => document.querySelector('.ov-category-grid'));
 
   const overviewDownloadPromise = page.waitForEvent('download');
   await page.locator('#ovExport').click();
@@ -183,9 +212,11 @@ try {
     const binary = atob(base64); const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     const sheets = await window.WZ.xlsxRead(bytes);
-    return { sheetNames: Object.keys(sheets), dispatchRows: sheets['下发明细'], departmentRows: sheets['部门汇总'] };
+    return { sheetNames: Object.keys(sheets), summaryRows: sheets['总览汇总'], dispatchRows: sheets['下发明细'], departmentRows: sheets['部门汇总'] };
   }, overviewBytes.toString('base64'));
   for (const name of ['总览汇总', '部门汇总', '下发明细']) assert.ok(overviewExport.sheetNames.includes(name));
+  assert.ok(overviewExport.summaryRows.some(row => row.includes('行政用品') && row.includes('OA耗材')));
+  assert.ok(overviewExport.dispatchRows.some(row => row.includes('行政用品')));
   assert.equal(overviewExport.dispatchRows.length, 5);
   assert.ok(overviewExport.dispatchRows.some(row => row.includes('OQC手套')));
   assert.ok(overviewExport.departmentRows.length >= 12);
@@ -199,7 +230,7 @@ try {
   await page.locator('button[data-tab="dashboard"]').click();
   await page.waitForFunction(() => document.querySelector('.dash-overview-card'));
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 总览仪表盘：三张总量卡、采购类型对比、部门下发、二期三期堆叠、月度趋势、四级下钻、导出和筛选联动');
+  console.log('PASS 总览仪表盘：三张总量卡、行政用品/OA耗材分类卡、品类对比、部门下发、二期三期堆叠、月度趋势、四级下钻、导出和筛选联动');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

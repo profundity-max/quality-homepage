@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.33 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.34 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.33 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.34 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1449,8 +1449,8 @@
   /* ================= 总览仪表盘 ================= */
   const OV_DEPARTMENTS = MGMT_SUB_DEPARTMENTS.slice();
   const OV_PURCHASE_TYPES = [
-    { key: 'admin', label: '行政采购', short: '行政', color: '#d97706' },
-    { key: 'oa', label: 'OA采购', short: 'OA', color: '#2563eb' }
+    { key: 'admin', label: '行政用品', short: '行政', color: '#d97706' },
+    { key: 'oa', label: 'OA耗材', short: 'OA', color: '#2563eb' }
   ];
   const OV_COMPARE_SERIES = [
     { key: 'purchaseQty', label: '请购量', color: '#2563eb' },
@@ -1461,7 +1461,7 @@
     { key: 'phase3Qty', label: '三期', color: '#10b981' },
     { key: 'otherQty', label: '其他期别', color: '#94a3b8' }
   ];
-  const OV_DISPATCH_EXPORT_HEADERS = ['下发日期', '采购类型', '期别', '下级部门', ...DASH_DISPATCH_DETAIL_HEADERS.slice(3)];
+  const OV_DISPATCH_EXPORT_HEADERS = ['下发日期', '用品分类', '期别', '下级部门', ...DASH_DISPATCH_DETAIL_HEADERS.slice(3)];
 
   function ovTypeOfPurchase(purchase) {
     return /行政/.test(W.purchaseRequestSource(purchase)) ? 'admin' : 'oa';
@@ -1469,7 +1469,7 @@
 
   function ovTypeLabel(type) {
     const item = OV_PURCHASE_TYPES.find(entry => entry.key === type);
-    return item ? item.label : '采购类型';
+    return item ? item.label : '用品分类';
   }
 
   function ovAllPurchases() {
@@ -1532,7 +1532,7 @@
     const block = (items, countOf) => {
       const admin = items.filter(item => item.ovType === 'admin');
       const oa = items.filter(item => item.ovType === 'oa');
-      return { total: ovSum(items), admin: ovSum(admin), oa: ovSum(oa), count: countOf ? countOf(items.length, admin.length, oa.length) : items.length };
+      return { total: ovSum(items), admin: ovSum(admin), oa: ovSum(oa), count: countOf ? countOf(items.length, admin.length, oa.length) : items.length, adminCount: admin.length, oaCount: oa.length };
     };
     return {
       purchase: block(snapshot.purchases),
@@ -1677,11 +1677,11 @@
       }).join('');
       return `${rects}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(row.label)}</text>`;
     }).join('');
-    return `<div class="mgmt-chart-shell">${mgmtLegend(OV_COMPARE_SERIES, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-ov-chart="type" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="行政采购与OA采购请购量和消耗量对比">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell">${mgmtLegend(OV_COMPARE_SERIES, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-ov-chart="type" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="行政用品与OA耗材请购量和消耗量对比">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
   function ovDepartmentBarChart(rows) {
-    if (!rows.length || rows.every(row => !row.dispatchQty)) return mgmtChartEmpty('所选时间、采购类型与部门下暂无下发数据');
+    if (!rows.length || rows.every(row => !row.dispatchQty)) return mgmtChartEmpty('所选时间、用品分类与部门下暂无下发数据');
     const data = rows.slice().sort((a, b) => b.dispatchQty - a.dispatchQty || OV_DEPARTMENTS.indexOf(a.label) - OV_DEPARTMENTS.indexOf(b.label));
     const width = Math.max(760, data.length * 110 + 100), height = 330, left = 64, right = 24, top = 32, bottom = 50;
     const plotW = width - left - right, plotH = height - top - bottom;
@@ -1702,7 +1702,7 @@
     const totalOf = row => OV_PHASES.reduce((sum, phase) => sum + W.num(row[phase.key]), 0);
     const selected = selectedDept ? (rows.find(row => row.label === selectedDept) || { label: selectedDept, phase2Qty: 0, phase3Qty: 0, otherQty: 0 }) : null;
     const source = selectedDept ? [selected] : rows.filter(row => totalOf(row) > 0).sort((a, b) => totalOf(b) - totalOf(a));
-    if (!source.length || !source.some(row => totalOf(row) > 0)) return mgmtChartEmpty(selectedDept ? '所选部门在所选时间与采购类型下暂无下发数据' : '所选条件下暂无二期、三期下发数据');
+    if (!source.length || !source.some(row => totalOf(row) > 0)) return mgmtChartEmpty(selectedDept ? '所选部门在所选时间与用品分类下暂无下发数据' : '所选条件下暂无二期、三期下发数据');
     const width = selectedDept ? 760 : Math.max(980, source.length * 110 + 100), height = 330, left = 64, right = 24, top = 36, bottom = 50;
     const plotW = width - left - right, plotH = height - top - bottom;
     const scale = mgmtAxisScale(Math.max(1, ...source.map(totalOf)));
@@ -1758,10 +1758,10 @@
     return [
       ['物资申领消耗总览仪表盘'],
       ['开始月份', filters.start], ['结束月份', filters.end],
-      ['采购类型', filters.type ? ovTypeLabel(filters.type) : '全部采购类型'],
+      ['用品分类', filters.type ? ovTypeLabel(filters.type) : '全部用品分类'],
       ['部门', filters.dept || '全部部门'],
       [],
-      ['指标', '总量', '行政采购', 'OA采购', '笔数'],
+      ['指标', '总量', '行政用品', 'OA耗材', '笔数'],
       ['总请购量', summary.purchase.total, summary.purchase.admin, summary.purchase.oa, summary.purchase.count],
       ['总消耗量（已电子签字）', summary.consumption.total, summary.consumption.admin, summary.consumption.oa, summary.consumption.count],
       ['总下发量', summary.dispatch.total, summary.dispatch.admin, summary.dispatch.oa, summary.dispatch.count]
@@ -1819,7 +1819,7 @@
     openModal(modalShell(`🔎 ${W.esc(typeLabel)} · 部门明细（${W.esc(rangeText)}）`, `
       <p class="muted">点击部门行或“查看明细”继续下钻到该部门二期/三期单项物资下发明细；当前筛选部门：${W.esc(filters.dept || '全部部门')}。</p>
       ${tiles}
-      <div class="twrap" style="max-height:500px"><table><thead><tr><th>部门</th><th>请购量</th><th>消耗量</th><th>下发量</th><th>请购笔数</th><th>下发笔数</th><th>操作</th></tr></thead><tbody>${bodyRows || '<tr><td colspan="7" class="empty">所选条件下暂无该采购类型明细</td></tr>'}</tbody></table></div>
+      <div class="twrap" style="max-height:500px"><table><thead><tr><th>部门</th><th>请购量</th><th>消耗量</th><th>下发量</th><th>请购笔数</th><th>下发笔数</th><th>操作</th></tr></thead><tbody>${bodyRows || '<tr><td colspan="7" class="empty">所选条件下暂无该用品分类明细</td></tr>'}</tbody></table></div>
     `, `<button class="btn" onclick="closeModal()">返回看板</button>${exportButton}`), '1080px');
     const exportButtonNode = document.querySelector('#ovTypeExport');
     if (exportButtonNode) exportButtonNode.onclick = async () => {
@@ -1850,7 +1850,7 @@
     const phase = ovPhaseTotals(filteredDispatches);
     const rows = ovMaterialRows(filteredDispatches);
     const consumptionQty = ovSum(snapshot.consumptions.filter(item => item.ovDept === dept));
-    const typeText = effectiveType ? ovTypeLabel(effectiveType) : '全部采购类型';
+    const typeText = effectiveType ? ovTypeLabel(effectiveType) : '全部用品分类';
     const total = phase.totalQty;
     const pct = value => total > 0 ? (value / total * 100).toFixed(1) : '0.0';
     const rangeText = ovRangeText(filters);
@@ -1923,7 +1923,7 @@
     const trendPoints = ovTrendPoints(snapshot.dispatches, filters.start, filters.end);
     const periodLabel = ovPeriodLabel(filters, currentMonth);
     const rangeText = ovRangeText(filters);
-    const typeOptions = `<option value="">全部采购类型</option>${OV_PURCHASE_TYPES.map(type => `<option value="${type.key}" ${filters.type === type.key ? 'selected' : ''}>${type.label}</option>`).join('')}`;
+    const typeOptions = `<option value="">全部用品分类</option>${OV_PURCHASE_TYPES.map(type => `<option value="${type.key}" ${filters.type === type.key ? 'selected' : ''}>${type.label}</option>`).join('')}`;
     const deptOptions = `<option value="">全部部门</option>${allDepartments.map(name => `<option value="${W.esc(name)}" ${filters.dept === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')}`;
     const activeRange = kind => {
       const [start, end] = ovQuickRange(kind, currentMonth);
@@ -1932,7 +1932,23 @@
     const rangeButtons = [
       ['month', '本月'], ['3', '近3个月'], ['6', '近6个月'], ['year', '本年']
     ].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeRange(kind) ? 'active' : ''}" data-ov-range="${kind}">${label}</button>`).join('');
-    const splitHtml = data => `<div class="ov-split"><span><i class="ov-dot admin"></i>行政采购 <b>${W.fmtQty(data.admin)}</b></span><span><i class="ov-dot oa"></i>OA采购 <b>${W.fmtQty(data.oa)}</b></span></div>`;
+    const splitHtml = data => `<div class="ov-split"><span><i class="ov-dot admin"></i>行政用品 <b>${W.fmtQty(data.admin)}</b></span><span><i class="ov-dot oa"></i>OA耗材 <b>${W.fmtQty(data.oa)}</b></span></div>`;
+    const categoryCards = OV_PURCHASE_TYPES.map(type => {
+      const consumptionQty = type.key === 'admin' ? summary.consumption.admin : summary.consumption.oa;
+      const consumptionCount = type.key === 'admin' ? summary.consumption.adminCount : summary.consumption.oaCount;
+      const dispatchQty = type.key === 'admin' ? summary.dispatch.admin : summary.dispatch.oa;
+      const dispatchCount = type.key === 'admin' ? summary.dispatch.adminCount : summary.dispatch.oaCount;
+      return `<div class="card ov-category-card ov-category-${type.key}" data-ov-category="${type.key}">
+        <div class="ov-category-head">
+          <div><h3><i class="ov-dot ${type.key}"></i>${W.esc(type.label)}</h3><span class="muted">消耗按电子签字时间归月 · 下发按分发日期归月</span></div>
+          <button type="button" class="btn sm" data-ov-category-drill="${type.key}">查看明细</button>
+        </div>
+        <div class="ov-category-values">
+          <div class="ov-category-metric" data-ov-category-metric="consumption"><span class="l">${W.esc(periodLabel)}消耗总数量</span><strong class="v">${W.fmtQty(consumptionQty)}</strong><span class="s">已电子签字 · ${consumptionCount} 笔</span></div>
+          <div class="ov-category-metric" data-ov-category-metric="dispatch"><span class="l">${W.esc(periodLabel)}下发总数量</span><strong class="v">${W.fmtQty(dispatchQty)}</strong><span class="s">${dispatchCount} 笔下发</span></div>
+        </div>
+      </div>`;
+    }).join('');
     const typeChart = ovTypeComparisonChart(typeRows);
     const deptChart = ovDepartmentBarChart(chartDeptRows);
     const phaseChart = ovPhaseStackedChart(deptRows, filters.dept);
@@ -1940,13 +1956,13 @@
     pane.innerHTML = `
       <div class="card mgmt-filter-card ov-filter-card">
         <div class="mgmt-filter-head">
-          <div><h3>总览仪表盘</h3><span class="muted">按采购类型、部门和月份查看请购、消耗与下发流转</span></div>
+          <div><h3>总览仪表盘</h3><span class="muted">按用品分类、部门和月份查看申领、消耗与下发流转</span></div>
           <div class="ov-head-actions"><span class="mgmt-period-badge">统计区间 ${W.esc(rangeText)} · 数量口径</span><button type="button" class="btn sm" id="ovExport">导出明细</button></div>
         </div>
         <div class="mgmt-filter-bar">
           <label>开始月份<input type="month" id="ovStart" value="${W.esc(filters.start)}"></label>
           <label>结束月份<input type="month" id="ovEnd" value="${W.esc(filters.end)}"></label>
-          <label>采购类型<select id="ovType">${typeOptions}</select></label>
+          <label>用品分类<select id="ovType">${typeOptions}</select></label>
           <label>部门<select id="ovDept">${deptOptions}</select></label>
           <div class="ov-quick-ranges"><span class="mgmt-filter-label">快捷时间</span>${rangeButtons}</div>
         </div>
@@ -1956,8 +1972,9 @@
         <div class="mgmt-kpi orange ov-kpi" data-ov-kpi="consumption"><span class="l">${W.esc(periodLabel)}总消耗量</span><span class="v">${W.fmtQty(summary.consumption.total)}</span>${splitHtml(summary.consumption)}<span class="s">已电子签字确认 · ${summary.consumption.count} 笔</span></div>
         <div class="mgmt-kpi cyan ov-kpi" data-ov-kpi="dispatch"><span class="l">${W.esc(periodLabel)}总下发量</span><span class="v">${W.fmtQty(summary.dispatch.total)}</span>${splitHtml(summary.dispatch)}<span class="s">${summary.dispatch.count} 笔下发</span></div>
       </div>
+      <div class="ov-category-grid">${categoryCards}</div>
       <div class="ov-chart-grid">
-        <div class="card mgmt-chart-card"><h3>行政采购 vs OA采购：请购量与消耗量对比 <span class="sp muted">点击柱体查看部门明细</span></h3>${typeChart}</div>
+        <div class="card mgmt-chart-card"><h3>行政用品 vs OA耗材：请购量与消耗量对比 <span class="sp muted">点击柱体查看部门明细</span></h3>${typeChart}</div>
         <div class="card mgmt-chart-card"><h3>各部门下发数量 <span class="sp muted">${filters.dept ? '点击部门查看二期/三期明细' : '仅显示有下发数据的部门 · 点击查看二期/三期明细'}</span></h3>${deptChart}</div>
       </div>
       <div class="card mgmt-chart-card ov-phase-card"><h3>${filters.dept ? `${W.esc(filters.dept)}：二期 / 三期下发构成` : '各部门二期 / 三期下发构成'} <span class="sp muted">${filters.dept ? '显示占比与数量' : '点击部门查看占比与数量'}</span></h3>${phaseChart}</div>
@@ -1984,6 +2001,7 @@
     });
     $('#ovExport').onclick = exportOverviewDashboard;
     pane.querySelectorAll('[data-ov-click="type"]').forEach(node => node.onclick = () => openOverviewTypeDrill(node.dataset.ovType));
+    pane.querySelectorAll('[data-ov-category-drill]').forEach(button => button.onclick = () => openOverviewTypeDrill(button.dataset.ovCategoryDrill));
     pane.querySelectorAll('[data-ov-click="dept"]').forEach(node => node.onclick = () => {
       const dept = node.dataset.ovDept;
       FILTER.ovDept = dept;
@@ -3939,7 +3957,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.33服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.34服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
