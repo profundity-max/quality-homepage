@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+
+const publicDir = join(import.meta.dirname, '..', 'public');
+const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const server = createServer(async (request, response) => {
+  const pathname = request.url === '/' ? '/index.html' : request.url.split('?')[0];
+  try {
+    const file = await readFile(join(publicDir, decodeURIComponent(pathname)));
+    response.writeHead(200, { 'content-type': contentTypes[extname(pathname)] || 'application/octet-stream' });
+    response.end(file);
+  } catch { response.writeHead(404); response.end(); }
+});
+await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('WZ_ME', JSON.stringify({ name: '武欣雨', username: 'wuxinyu', role: '审核员', memberId: 'm-admin' }));
+    localStorage.setItem('WZ_CLOUD', JSON.stringify({ auto: 0, adminKey: '' }));
+  });
+  await page.goto(origin, { waitUntil: 'networkidle' });
+  const months = await page.evaluate(() => {
+    const W = window.WZ;
+    W.setMe('武欣雨', '审核员');
+    W.SYNC.admin = true;
+    W.SYNC.systemAdmin = true;
+    const shift = (month, offset) => {
+      const [year, value] = month.split('-').map(Number);
+      const date = new Date(Date.UTC(year, value - 1 + offset, 1));
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+    };
+    const current = W.thisMonth();
+    const previous = shift(current, -1);
+    const previous2 = shift(current, -2);
+    W.upsert('materials', { id: 'm-oqc', code: 'OQC-MAT', name: 'OQC手套', spec: '1盒', unit: '盒' }, '总览看板物料一');
+    W.upsert('materials', { id: 'm-aim', code: 'AIM-MAT', name: 'AIM清洁剂', spec: '1瓶', unit: '瓶' }, '总览看板物料二');
+    W.upsert('materials', { id: 'm-lab', code: 'LAB-MAT', name: '实验室溶剂', spec: '1瓶', unit: '瓶' }, '总览看板物料三');
+    const purchase = (id, mid, qty, date, dept, unit, location, source) => W.upsert('purchases', {
+      id, mid, qty, date, dept, oaRequestUnit: unit, location, requestSource: source,
+      project: 'AIM', projectStage: 'MP', approvalStatus: W.APPROVAL_APPROVED,
+      approvedAt: `${date} 09:00:00`, by: '申请人', approvedBy: '核准人'
+    }, `总览看板申领 ${id}`);
+    purchase('p-admin-oqc', 'm-oqc', 100, `${current}-02`, '品质管理部', 'OQC', '二期', '行政请购');
+    purchase('p-oa-aim', 'm-aim', 200, `${current}-03`, '品质部', 'AIM', '三期', 'OA请购');
+    purchase('p-oa-lab', 'm-lab', 50, `${current}-04`, '品质部', '实验室', '二期', 'OA请购');
+    purchase('p-prev-oqc', 'm-oqc', 30, `${previous}-05`, '品质部', 'OQC', '二期', 'OA请购');
+    const arrival = (id, pid, mid, qty, date) => W.upsert('arrivals', { id, pid, mid, arrQty: qty, arrDate: date }, `总览看板到货 ${id}`);
+    arrival('a1', 'p-admin-oqc', 'm-oqc', 100, `${current}-05`);
+    arrival('a2', 'p-oa-aim', 'm-aim', 200, `${current}-06`);
+    arrival('a3', 'p-oa-lab', 'm-lab', 50, `${current}-07`);
+    arrival('a4', 'p-prev-oqc', 'm-oqc', 30, `${previous}-06`);
+    W.upsert('dispatches', { id: 'd1', aid: 'a1', mid: 'm-oqc', region: 'OQC', dept: '品质管理部', qty: 80, at: `${current}-10 10:00:00`, byWho: '文员', claimantName: '张一' }, '总览看板下发一');
+    W.upsert('dispatches', { id: 'd2', aid: 'a2', mid: 'm-aim', region: 'AIM', dept: '品质部', qty: 60, at: `${current}-11 10:00:00`, byWho: '文员', claimantName: '李二' }, '总览看板下发二');
+    W.upsert('dispatches', { id: 'd3', aid: 'a2', mid: 'm-aim', region: 'AIM', dept: '品质部', qty: 40, at: `${current}-12 10:00:00`, byWho: '文员', claimantName: '王三' }, '总览看板下发三');
+    W.upsert('dispatches', { id: 'd4', aid: 'a3', mid: 'm-lab', region: '实验室二期', dept: '品质部', qty: 50, at: `${current}-13 10:00:00`, byWho: '文员', claimantName: '赵四' }, '总览看板下发四');
+    W.upsert('dispatches', { id: 'd5', aid: 'a4', mid: 'm-oqc', region: 'OQC', dept: '品质部', qty: 30, at: `${previous}-10 10:00:00`, byWho: '文员', claimantName: '张一' }, '总览看板上月下发');
+    W.upsert('signoffs', { id: 's1', did: 'd1', signer: '张一', sigAt: `${current}-14 12:00:00`, sigData: '' }, '总览看板签字一');
+    W.upsert('signoffs', { id: 's2', did: 'd2', signer: '李二', sigAt: `${current}-15 12:00:00`, sigData: '' }, '总览看板签字二');
+    W.upsert('signoffs', { id: 's3', did: 'd5', signer: '张一', sigAt: `${current}-16 12:00:00`, sigData: '' }, '总览看板跨月签字');
+    W.renderAll();
+    return { current, previous, previous2 };
+  });
+
+  await page.locator('button[data-tab="overview"]').click();
+  await page.waitForFunction(() => document.querySelector('.ov-kpi-grid'));
+  const kpi = async key => Number((await page.locator(`[data-ov-kpi="${key}"] .v`).textContent()).trim());
+  const kpiText = async key => (await page.locator(`[data-ov-kpi="${key}"]`).textContent()).replace(/\s+/g, ' ');
+  assert.equal(await kpi('purchase'), 350);
+  assert.equal(await kpi('consumption'), 170);
+  assert.equal(await kpi('dispatch'), 230);
+  assert.match(await kpiText('purchase'), /当月总请购量.*行政采购 100.*OA采购 250/);
+  assert.match(await kpiText('consumption'), /当月总消耗量.*行政采购 80.*OA采购 90/);
+  assert.match(await kpiText('dispatch'), /当月总下发量.*行政采购 80.*OA采购 150/);
+
+  const chart = name => page.locator(`svg[data-ov-chart="${name}"]`);
+  assert.equal(await chart('type').count(), 1);
+  assert.equal(await chart('department').count(), 1);
+  assert.equal(await chart('phase').count(), 1);
+  assert.equal(await chart('trend').count(), 1);
+  const typeBars = await chart('type').locator('rect[data-ov-click="type"]').evaluateAll(nodes => nodes.map(node => ({ type: node.dataset.ovType, metric: node.dataset.ovMetric, value: Number(node.dataset.ovValue) })));
+  assert.ok(typeBars.some(bar => bar.type === 'admin' && bar.metric === 'purchaseQty' && bar.value === 100));
+  assert.ok(typeBars.some(bar => bar.type === 'admin' && bar.metric === 'consumptionQty' && bar.value === 80));
+  assert.ok(typeBars.some(bar => bar.type === 'oa' && bar.metric === 'purchaseQty' && bar.value === 250));
+  assert.ok(typeBars.some(bar => bar.type === 'oa' && bar.metric === 'consumptionQty' && bar.value === 90));
+  const deptBars = await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })));
+  assert.ok(deptBars.some(bar => bar.dept === 'AIM' && bar.value === 100));
+  assert.ok(deptBars.some(bar => bar.dept === 'OQC' && bar.value === 80));
+  assert.ok(deptBars.some(bar => bar.dept === '实验室' && bar.value === 50));
+  assert.ok(deptBars.length >= 3);
+  assert.ok(deptBars.every(bar => bar.value > 0));
+  const phaseSegments = await chart('phase').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })));
+  assert.equal(phaseSegments.filter(item => item.dept !== 'AIM' && item.dept !== 'OQC' && item.dept !== '实验室').length, 0);
+  assert.ok(phaseSegments.some(item => item.dept === 'OQC' && item.value === 80));
+  assert.ok(phaseSegments.some(item => item.dept === 'AIM' && item.value === 100));
+  assert.ok(phaseSegments.some(item => item.dept === '实验室' && item.value === 50));
+
+  await page.locator('svg[data-ov-chart="type"] rect[data-ov-type="admin"][data-ov-metric="purchaseQty"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('行政采购 · 部门明细'));
+  assert.equal(await page.locator('#modalBox [data-ov-drill-dept="OQC"]').count(), 1);
+  const typeDrillText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(typeDrillText, /请购量\s*100/);
+  assert.match(typeDrillText, /下发量\s*80/);
+  await page.locator('#modalBox [data-ov-drill-dept="OQC"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('OQC · 行政采购 · 二期/三期下发明细'));
+  const deptDrillText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(deptDrillText, /二期下发量\s*80/);
+  assert.match(deptDrillText, /OQC手套/);
+  const drillDownloadPromise = page.waitForEvent('download');
+  await page.locator('#ovDeptExport').click();
+  const drillDownload = await drillDownloadPromise;
+  assert.match(drillDownload.suggestedFilename(), /OQC_二期三期下发明细/);
+  const drillBytes = await readFile(await drillDownload.path());
+  const drillExport = await page.evaluate(async base64 => {
+    const binary = atob(base64); const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(bytes);
+    return { sheetNames: Object.keys(sheets), materialRows: sheets['物资汇总'], dispatchRows: sheets['下发明细'] };
+  }, drillBytes.toString('base64'));
+  assert.ok(drillExport.sheetNames.includes('物资汇总'));
+  assert.ok(drillExport.sheetNames.includes('下发明细'));
+  assert.equal(drillExport.materialRows.length, 2);
+  assert.equal(drillExport.dispatchRows.length, 2);
+  await page.locator('#modalBox [data-ov-material-key="m-oqc"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('OQC手套 下发明细'));
+  const detailText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(detailText, /OQC手套/);
+  assert.match(detailText, /1 笔 · 数量 80/);
+  assert.match(detailText, /OQC/);
+  await page.getByRole('button', { name: '返回看板' }).click();
+
+  await page.locator('svg[data-ov-chart="department"] rect[data-ov-dept="AIM"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('AIM · 全部采购类型 · 二期/三期下发明细'));
+  assert.match((await page.locator('#modalBox').textContent()).replace(/\s+/g, ' '), /三期下发量\s*100/);
+  await page.getByRole('button', { name: '返回看板' }).click();
+  await page.waitForFunction(() => document.querySelector('#ovDept')?.value === 'AIM');
+  assert.equal(await kpi('purchase'), 200);
+  assert.equal(await kpi('consumption'), 60);
+  assert.equal(await kpi('dispatch'), 100);
+  assert.match((await page.locator('.ov-phase-card').textContent()).replace(/\s+/g, ' '), /三期 100（100\.0%）/);
+  assert.equal(await chart('department').locator('rect[data-ov-click="dept"]').count(), 1);
+
+  await page.locator('#ovDept').selectOption('');
+  await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '350');
+  await page.locator('#ovType').selectOption('admin');
+  await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '100');
+  assert.equal(await kpi('consumption'), 80);
+  assert.equal(await kpi('dispatch'), 80);
+  assert.equal(await chart('type').locator('rect[data-ov-type="oa"]').count(), 0);
+  const adminDeptBars = await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })).filter(item => item.value > 0));
+  assert.deepEqual(adminDeptBars, [{ dept: 'OQC', value: 80 }]);
+  await page.locator('#ovType').selectOption('');
+  await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '350');
+
+  await page.locator('[data-ov-range="3"]').click();
+  await page.waitForFunction(({ start, end }) => document.querySelector('#ovStart')?.value === start && document.querySelector('#ovEnd')?.value === end, { start: months.previous2, end: months.current });
+  assert.equal(await kpi('purchase'), 380);
+  assert.equal(await chart('trend').locator('.mgmt-trend-point').count(), 3);
+  await page.locator('#ovStart').fill(months.previous);
+  await page.locator('#ovEnd').fill(months.previous);
+  await page.locator('#ovEnd').dispatchEvent('change');
+  await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '30');
+  assert.equal(await kpi('consumption'), 0);
+  assert.equal(await kpi('dispatch'), 30);
+  await page.locator('[data-ov-range="month"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '350');
+  assert.equal(await kpi('consumption'), 170);
+  assert.equal(await kpi('dispatch'), 230);
+
+  const overviewDownloadPromise = page.waitForEvent('download');
+  await page.locator('#ovExport').click();
+  const overviewDownload = await overviewDownloadPromise;
+  assert.match(overviewDownload.suggestedFilename(), /总览仪表盘_/);
+  const overviewBytes = await readFile(await overviewDownload.path());
+  const overviewExport = await page.evaluate(async base64 => {
+    const binary = atob(base64); const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(bytes);
+    return { sheetNames: Object.keys(sheets), dispatchRows: sheets['下发明细'], departmentRows: sheets['部门汇总'] };
+  }, overviewBytes.toString('base64'));
+  for (const name of ['总览汇总', '部门汇总', '下发明细']) assert.ok(overviewExport.sheetNames.includes(name));
+  assert.equal(overviewExport.dispatchRows.length, 5);
+  assert.ok(overviewExport.dispatchRows.some(row => row.includes('OQC手套')));
+  assert.ok(overviewExport.departmentRows.length >= 12);
+
+  if (process.env.OVERVIEW_SHOT_DIR) {
+    await mkdir(process.env.OVERVIEW_SHOT_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.OVERVIEW_SHOT_DIR, 'overview-dashboard.png'), fullPage: true });
+  }
+  await page.locator('button[data-tab="management"]').click();
+  await page.waitForFunction(() => document.querySelector('.mgmt-kpi-grid'));
+  await page.locator('button[data-tab="dashboard"]').click();
+  await page.waitForFunction(() => document.querySelector('.dash-overview-card'));
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS 总览仪表盘：三张总量卡、采购类型对比、部门下发、二期三期堆叠、月度趋势、四级下钻、导出和筛选联动');
+} finally {
+  await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}
