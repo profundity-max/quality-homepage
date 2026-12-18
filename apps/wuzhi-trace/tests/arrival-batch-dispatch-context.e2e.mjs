@@ -112,6 +112,8 @@ try {
   for (const value of ['品质一课', 'AIM', '量产', 'MP IPQC AOI / 二期 / 3F东侧', '品质二课', 'Jupiter/Mars', 'MP', 'Rel Lab / 三期 / 1F实验室']) assert.ok(batchText.includes(value));
   const dispatchModalWidth = await page.locator('#modalBox').evaluate(element => element.getBoundingClientRect().width);
   assert.ok(dispatchModalWidth > 1200);
+  assert.equal(await page.locator('#fDispatchParent').inputValue(), '');
+  await page.locator('#fDispatchParent').selectOption('QC');
   await page.locator('#fDispatchRegion').selectOption('IPQC3');
   await page.locator('#fDispatchClaimant').selectOption('claim-1');
   await page.locator('#fDispatchLeader').fill('李负责人');
@@ -122,10 +124,10 @@ try {
   }
   await page.locator('#fSave').click();
   await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
-  const dispatches = await page.evaluate(() => window.WZ.list('dispatches').map(item => ({ qty: item.qty, region: item.region, claimantId: item.claimantId })));
+  const dispatches = await page.evaluate(() => window.WZ.list('dispatches').map(item => ({ qty: item.qty, parentDept: item.parentDept, region: item.region, claimantId: item.claimantId })));
   assert.equal(dispatches.length, 2);
   assert.deepEqual(dispatches.map(item => Number(item.qty)).sort((a, b) => a - b), [2, 3]);
-  assert.ok(dispatches.every(item => item.region === 'IPQC3' && item.claimantId === 'claim-1'));
+  assert.ok(dispatches.every(item => item.parentDept === 'QC' && item.region === 'IPQC3' && item.claimantId === 'claim-1'));
   assert.deepEqual(pageErrors, []);
   console.log('PASS 已核准到货多选批量登记与下发申领上下文自动关联');
 } finally {

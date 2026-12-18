@@ -122,6 +122,9 @@ try {
   assert.equal(await page.locator('svg[data-mgmt-chart="trend"] [data-mgmt-series="purchaseQty"] .mgmt-trend-point').count(), 2);
   assert.match(await page.locator('[data-mgmt-material-row="m-one"]').textContent(), /16/);
 
+  const topDeptChips = page.locator('.mgmt-dept-chip[data-mgmt-dept^="dept:"]');
+  const topDeptText = (await topDeptChips.allTextContents()).join('、');
+  for (const parent of ['QC', 'Rel Lab', 'Metrology Lab', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室']) assert.match(topDeptText, new RegExp(parent));
   const subDeptChips = page.locator('.mgmt-dept-chip[data-mgmt-dept^="sub:"]');
   assert.ok(await subDeptChips.count() >= 11);
   assert.match((await subDeptChips.allTextContents()).join('、'), /量测室/);
@@ -152,13 +155,13 @@ try {
 
   await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
   await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '170');
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="dept:品质管理部"]').click();
+  await page.locator('.mgmt-dept-chip[data-mgmt-dept="dept:AIM"]').click();
   await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '50');
   assert.equal(await kpi('consumption'), 3);
   assert.equal(await kpi('phase2'), 0);
   assert.equal(await kpi('phase3'), 3);
   assert.match(await page.locator('.mgmt-chart-grid').textContent(), /按部门：请购量与消耗量对比/);
-  assert.deepEqual(await page.locator('svg[data-mgmt-chart="department"] rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept)), ['品质管理部']);
+  assert.deepEqual(await page.locator('svg[data-mgmt-chart="department"] rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept)), ['AIM']);
 
   await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
   await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '170');

@@ -66,6 +66,42 @@ function memberRegions(member) {
   return [...new Set([...list, ...fallback].map((item) => String(item || '').trim()).filter(Boolean))];
 }
 
+const DISPATCH_REGION_PARENTS = Object.freeze({
+  IPQC2: 'QC', IPQC3: 'QC', OQC: 'QC',
+  量测室二期: 'Metrology Lab', 量测室三期: 'Metrology Lab',
+  实验室二期: 'Rel Lab', 实验室三期: 'Rel Lab',
+  QPM: 'QPM', AIM: 'AIM', SQE: 'SQE', PQE: 'PQE', IQC: 'IQC', 品质办公室: '品质办公室',
+});
+function dispatchParentOfRegion(region) {
+  const raw = String(region || '').trim();
+  if (!raw) return '';
+  if (raw === 'QC') return 'QC';
+  if (DISPATCH_REGION_PARENTS[raw]) return DISPATCH_REGION_PARENTS[raw];
+  const compact = raw.replace(/\s+/g, '').toLowerCase();
+  if (/^mpipqc$|^ipqc2$/.test(compact)) return 'QC';
+  if (/^npiipqc$|^ipqc3$/.test(compact)) return 'QC';
+  if (/^oqc$/.test(compact)) return 'QC';
+  if (/量测室|metrologylab/.test(compact)) return 'Metrology Lab';
+  if (/实验室|rellab/.test(compact)) return 'Rel Lab';
+  if (/^qpm$/.test(compact)) return 'QPM';
+  if (/^aim$/.test(compact)) return 'AIM';
+  if (/^sqe$/.test(compact)) return 'SQE';
+  if (/^pqe$/.test(compact)) return 'PQE';
+  if (/^iqc$/.test(compact)) return 'IQC';
+  if (/品质办公室/.test(compact)) return '品质办公室';
+  return '品质部';
+}
+function dispatchRegionMatchesParent(region, parentDept) {
+  return !String(region || '').trim() || dispatchParentOfRegion(region) === String(parentDept || '').trim();
+}
+function memberMatchesDispatchScope(member, region, parentDept) {
+  const regions = memberRegions(member);
+  const dispatchRegion = String(region || '').trim();
+  if (dispatchRegion) return regions.includes(dispatchRegion);
+  const targetParent = String(parentDept || '').trim();
+  return Boolean(targetParent) && regions.some(item => dispatchParentOfRegion(item) === targetParent);
+}
+
 function findMember(fullData, id, name) {
   const members = (fullData && fullData.members) || {};
   if (id && members[id]) return members[id];
@@ -260,7 +296,14 @@ function canOperateFlow(who) {
 function canSignForDispatch(who, dispatch) {
   if (!who || !dispatch || !AREA_ROLES.has(who.role)) return false;
   const regions = memberRegions(who);
-  if (!regions.length || !regions.includes(String(dispatch.region || ''))) return false;
+  if (!regions.length) return false;
+  const dispatchRegion = String(dispatch.region || '').trim();
+  if (dispatchRegion) {
+    if (!regions.includes(dispatchRegion)) return false;
+  } else {
+    const parentDept = String(dispatch.parentDept || '').trim();
+    if (!parentDept || !regions.some(region => dispatchParentOfRegion(region) === parentDept)) return false;
+  }
   if (who.role === '区域领用人') return true;
   return Boolean(
     (who.memberId && dispatch.claimantId === who.memberId)
@@ -709,7 +752,12 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
         }
       }
     }
-    if (!String(after.region || '').trim()) violations.push('分发区域不能为空');
+    const parentDept = String(after.parentDept || '').trim();
+    const region = String(after.region || '').trim();
+    if (!parentDept) violations.push('上级部门不能为空');
+    if (region && parentDept && !dispatchRegionMatchesParent(region, parentDept)) {
+      violations.push('分发区域与上级部门不匹配');
+    }
     if (!before || after.claimantId || after.claimantName) {
       const claimant = findMember(fullData, after.claimantId, after.claimantName);
       if (!claimant) {
@@ -718,8 +766,8 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
         if (!AREA_ROLES.has(String(claimant.role || ''))) {
           violations.push('分发领用人必须是区域领用人或隶属区域领用人');
         }
-        if (!memberRegions(claimant).includes(String(after.region || ''))) {
-          violations.push('分发领用人与分发区域不一致');
+        if (!memberMatchesDispatchScope(claimant, region, parentDept)) {
+          violations.push(region ? '分发领用人与分发区域不一致' : '分发领用人与上级部门不一致');
         }
       }
     }
@@ -787,6 +835,8 @@ module.exports = {
   canOperateFlow,
   canReview,
   canSignForDispatch,
+  dispatchParentOfRegion,
+  dispatchRegionMatchesParent,
   approvalRouteSnapshot,
   hasRouteSnapshot,
   isAssignedApprover,

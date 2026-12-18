@@ -152,7 +152,7 @@ test('独立模式审批主流程、角色权限与数量约束由服务端执�
     op('arrivals', 'a1', { pid: 'p1', mid: 'm1', arrQty: 10, arrDate: '2026-11-18' }),
     op('receipts', 'r1', { aid: 'a1', recvQty: 10, recvBy: '审核员甲', recvAt: '2026-11-18 10:30' }),
     op('dispatches', 'd1', {
-      aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 4, at: '2026-11-18 11:00',
+      aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4, at: '2026-11-18 11:00',
       byWho: '审核员甲', claimantId: 'm-lead', claimantName: '领用人甲',
     }),
   ], reviewerHeaders);
@@ -170,7 +170,7 @@ test('独立模式审批主流程、角色权限与数量约束由服务端执�
   result = await write(
     first.base,
     [op('dispatches', 'd2', {
-      aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 7, at: '2026-11-18 12:00',
+      aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 7, at: '2026-11-18 12:00',
       byWho: '审核员甲', claimantId: 'm-lead', claimantName: '领用人甲',
     })],
     reviewerHeaders,

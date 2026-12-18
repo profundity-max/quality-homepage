@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.37 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.38 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -122,7 +122,7 @@
     { key: 'backlog', label: '积压合计', color: '#dc2626', dash: true }
   ];
   const DASH_PRIMARY_PHASES = ['二期', '三期'];
-  const DASH_DISPATCH_DETAIL_HEADERS = ['下发日期', '期别', '部门', '存货编码', '物料名称', '规格型号', '单位', '下发数量', '分发区域', '领用人', '隶属区域负责人', '项目', '项目阶段', '申请课级单位', '下发人', '电子签字状态', '签字人', '签字时间', '关联申领'];
+  const DASH_DISPATCH_DETAIL_HEADERS = ['下发日期', '期别', '部门', '存货编码', '物料名称', '规格型号', '单位', '下发数量', '上级部门', '分发区域', '领用人', '隶属区域负责人', '项目', '项目阶段', '申请课级单位', '下发人', '电子签字状态', '签字人', '签字时间', '关联申领'];
 
   function dashMonths(start, end) {
     const list = [];
@@ -153,9 +153,18 @@
     return String(purchase && purchase.oaRequestUnit || '').trim() || '未填写课级单位';
   }
 
-  function dashRegionOf(dispatch) {
+  function dispatchRegionLabel(dispatch) {
     const region = String(dispatch && dispatch.region || '').trim();
-    return region ? (W.REGION_LABEL[region] || region) : '未填写分发区域';
+    return region ? (W.REGION_LABEL[region] || region) : '';
+  }
+  function dispatchParentLabel(dispatch) {
+    const parent = String(dispatch && dispatch.parentDept || '').trim();
+    return parent || W.dispatchParentOfRegion(dispatch && dispatch.region) || '';
+  }
+  function dashRegionOf(dispatch) {
+    const region = dispatchRegionLabel(dispatch);
+    if (region) return region;
+    return dispatchParentLabel(dispatch) || '未填写分发区域';
   }
 
   function dashDepartmentOf(purchase, dispatch) {
@@ -268,6 +277,8 @@
         date: dispatch.at || '',
         phase: dashPhaseOf(purchase),
         dept: dashDepartmentOf(purchase, dispatch),
+        parentDept: dispatchParentLabel(dispatch),
+        regionId: String(dispatch.region || ''),
         dimension: dashRegionOf(dispatch),
         region: dashRegionOf(dispatch),
         materialId: materialId,
@@ -388,9 +399,10 @@
   }
 
   function dashboardDispatchRow(detail) {
+    const region = detail.regionId ? (W.REGION_LABEL[detail.regionId] || detail.regionId) : '';
     return [
       detail.date || '', detail.phase || '', detail.dept || '', detail.materialCode || '', detail.materialName || '',
-      detail.materialSpec || '', detail.unit || '', W.num(detail.qty), detail.region || '', detail.claimant || '',
+      detail.materialSpec || '', detail.unit || '', W.num(detail.qty), detail.parentDept || '', region, detail.claimant || '',
       detail.subordinateLeader || '', detail.project || '', detail.projectStage || '', detail.requestUnit || '',
       detail.byWho || '', detail.signoffStatus || '', detail.signoffBy || '', detail.signoffAt || '',
       detail.ref ? '#' + detail.ref : ''
@@ -817,7 +829,7 @@
     p['待核准'].filter(W.canApprovePurchase).forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag blue">待核准</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>申领 ${W.fmtQty(r.qty)}</td><td>${W.esc(r.date || '')}</td><td>${W.esc(r.reviewedBy || r.by || '')}</td><td><button class="btn sm" onclick="goTab('purchases')">去核准</button></td></tr>`); });
     p['待到货'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag blue">待到货</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>申领 ${W.fmtQty(r.qty)}</td><td>${W.esc(r.date || '')}</td><td>${W.esc(r.by || '')}</td><td><button class="btn sm pri" onclick="goArrival('${r.id}')">登记到货</button></td></tr>`); });
     p['待签收'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag yellow">待签收</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>到货 ${W.fmtQty(r.arrQty)}</td><td>${W.esc(r.arrDate || '')}</td><td>${W.esc(r.by || '')}</td><td><button class="btn sm" onclick="goTab('arrivals')">去处理</button></td></tr>`); });
-    p['待领用确认'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag red">待领用确认</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>分发 ${W.fmtQty(r.qty)} → ${W.esc(W.REGION_LABEL[r.region] || r.region)}</td><td>${W.esc(r.at || '')}</td><td>${W.esc(r.byWho || '')}</td><td><button class="btn sm" onclick="goTab('dispatch')">去电子签字</button></td></tr>`); });
+    p['待领用确认'].forEach(r => { const mt = W.get('materials', r.mid); rows.push(`<tr><td><span class="tag red">待领用确认</span></td><td>${W.esc(mt ? mt.name : '?')}</td><td>分发 ${W.fmtQty(r.qty)} → ${W.esc(dashRegionOf(r))}</td><td>${W.esc(r.at || '')}</td><td>${W.esc(r.byWho || '')}</td><td><button class="btn sm" onclick="goTab('dispatch')">去电子签字</button></td></tr>`); });
     return rows.length ? `<div class="twrap"><table><thead><tr><th>状态</th><th>物料</th><th>数量</th><th>日期</th><th>操作人</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="empty">🎉 没有待办单据</p>';
   }
   window.goTab = switchTab;
@@ -852,7 +864,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.37 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.38 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -915,13 +927,12 @@
     { key: 'phase2Qty', label: '二期下发', color: '#0ea5e9' },
     { key: 'phase3Qty', label: '三期下发', color: '#10b981' }
   ];
-  const MGMT_TOP_DEPARTMENTS = ['品质部', '品质管理部', 'QC'];
+  const MGMT_PARENT_DEPARTMENTS = ['QC', 'Rel Lab', 'Metrology Lab', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室'];
+  const MGMT_TOP_DEPARTMENTS = ['品质部', '品质管理部', ...MGMT_PARENT_DEPARTMENTS];
   const MGMT_SUB_DEPARTMENTS = ['MP IPQC', 'NPI IPQC', '量测室', '实验室', 'QPM', 'AIM', 'SQE', 'PQE', '品质办公室', 'OQC', 'IQC'];
-  const MGMT_SUB_DEPARTMENT_PARENTS = Object.freeze({
-    'MP IPQC': 'QC',
-    'NPI IPQC': 'QC',
-    'OQC': 'QC'
-  });
+  const MGMT_SUB_DEPARTMENT_PARENTS = Object.freeze(Object.fromEntries(
+    MGMT_SUB_DEPARTMENTS.map(subDept => [subDept, W.dispatchParentOfRegion(subDept)])
+  ));
 
   function mgmtNormalizeSubDepartment(value) {
     const raw = String(value == null ? '' : value).trim();
@@ -937,7 +948,7 @@
     if (/^SQE$/i.test(compact)) return 'SQE';
     if (/^PQE$/i.test(compact)) return 'PQE';
     if (/品质办公室/.test(compact)) return '品质办公室';
-    if (/^OQC$/i.test(compact) || /^QC$/i.test(compact)) return 'OQC';
+    if (/^OQC$/i.test(compact)) return 'OQC';
     if (/^IQC$/i.test(compact)) return 'IQC';
     return raw;
   }
@@ -958,12 +969,21 @@
     if (MGMT_TOP_DEPARTMENTS.includes(raw)) return raw;
     const normalized = mgmtNormalizeSubDepartment(raw);
     if (MGMT_SUB_DEPARTMENT_PARENTS[normalized]) return MGMT_SUB_DEPARTMENT_PARENTS[normalized];
+    if (MGMT_PARENT_DEPARTMENTS.includes(normalized)) return normalized;
     return mgmtIsSubDepartmentValue(raw) ? '品质部' : raw;
+  }
+
+  function mgmtParentToSubDept(parentDept) {
+    if (parentDept === 'Rel Lab') return '实验室';
+    if (parentDept === 'Metrology Lab') return '量测室';
+    return parentDept;
   }
 
   function mgmtResolvedTopDept(subDept, fallbackDept) {
     const normalized = mgmtNormalizeSubDepartment(subDept);
-    return MGMT_SUB_DEPARTMENT_PARENTS[normalized] || mgmtTopDeptValue(fallbackDept);
+    if (MGMT_SUB_DEPARTMENT_PARENTS[normalized]) return MGMT_SUB_DEPARTMENT_PARENTS[normalized];
+    if (MGMT_PARENT_DEPARTMENTS.includes(normalized)) return normalized;
+    return mgmtTopDeptValue(fallbackDept);
   }
 
   function mgmtPurchaseSubDept(purchase) {
@@ -975,9 +995,17 @@
   }
 
   function mgmtConsumptionSubDept(detail) {
-    const region = mgmtNormalizeSubDepartment(detail && detail.region)
-      || mgmtNormalizeSubDepartment(detail && detail.requestUnit);
-    if (region) return region;
+    const regionId = String(detail && detail.regionId != null ? detail.regionId : '').trim();
+    if (regionId) return mgmtNormalizeSubDepartment(regionId);
+    const parentDept = String(detail && detail.parentDept || '').trim();
+    if (parentDept) return mgmtParentToSubDept(parentDept);
+    const rawRegion = String(detail && detail.region || '').trim();
+    if (rawRegion) {
+      if (MGMT_PARENT_DEPARTMENTS.includes(rawRegion)) return mgmtParentToSubDept(rawRegion);
+      return mgmtNormalizeSubDepartment(rawRegion);
+    }
+    const requestUnit = mgmtNormalizeSubDepartment(detail && detail.requestUnit);
+    if (requestUnit && requestUnit !== '—') return requestUnit;
     const dept = String(detail && detail.dept || '').trim();
     return mgmtIsSubDepartmentValue(dept) ? mgmtNormalizeSubDepartment(dept) : '未分配下级部门';
   }
@@ -3325,9 +3353,11 @@
       const canOp = W.canOperateRec('dispatches', d);
       const canSign = !s && W.canConfirmDispatch(d);
       const pick = canSign ? `<label class="batch-check" title="选择后批量电子签字"><input type="checkbox" data-signoff-pick="${d.id}" aria-label="选择${W.esc(mt ? mt.name : '分发记录')}电子签字"></label>` : '<span class="muted">—</span>';
-      return `<tr><td>${pick}</td><td>${W.esc(d.at)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${W.esc(W.REGION_LABEL[d.region] || d.region)}</td><td>${W.esc(d.claimantName || '—')}</td><td>${W.esc(d.subordinateLeaderName || d.dept || '—')}</td><td>${W.fmtQty(d.qty)}</td><td>${W.esc(d.byWho)}</td><td>${sigTag}<br><span class="muted">${s ? W.esc(s.signer) + ' ' + W.esc(s.sigAt || '') : ''}</span></td>
+      const parentText = dispatchParentLabel(d) || '—';
+      const regionText = dispatchRegionLabel(d) || '—';
+      return `<tr><td>${pick}</td><td>${W.esc(d.at)}</td><td>${W.esc(mt ? mt.name : '（已删物料）')}</td><td>${W.esc(parentText)}</td><td>${W.esc(regionText)}</td><td>${W.esc(d.claimantName || '—')}</td><td>${W.esc(d.subordinateLeaderName || d.dept || '—')}</td><td>${W.fmtQty(d.qty)}</td><td>${W.esc(d.byWho)}</td><td>${sigTag}<br><span class="muted">${s ? W.esc(s.signer) + ' ' + W.esc(s.sigAt || '') : ''}</span></td>
         <td>${canSign ? `<button class="btn sm pri" data-sign="${d.id}">电子签字</button> ` : ''}${s && s.sigData ? `<button class="btn sm" data-view="${d.id}">查看电子签名</button>` : ''}${editable ? (canOp ? `<button class="btn sm" data-edit="${d.id}">编辑</button> <button class="btn sm danger" data-del="${d.id}">删除</button>` : '<span class="muted">他人单据</span>') : ''}</td></tr>`;
-    }).join('') || `<tr><td colspan="10" class="empty">暂无分发记录</td></tr>`;
+    }).join('') || `<tr><td colspan="11" class="empty">暂无分发记录</td></tr>`;
     pane.innerHTML = `<div class="card"><h3>📤 物料分发 & 领用电子签字确认
       <span class="sp">
         <input type="month" id="dspMonth" value="${month === 'all' ? W.thisMonth() : month}">
@@ -3337,7 +3367,7 @@
         ${editable ? '<button class="btn pri sm" id="btnAddDispatch">＋ 物料下发</button>' : ''}
       </span></h3>
       <p class="muted">区域领用人可电子确认本区域分配单；隶属区域领用人只能确认分配给本人的单据。可勾选多条共用一次电子签名。</p>
-      <div class="twrap"><table><thead><tr><th><input type="checkbox" id="signoffSelectAll" aria-label="全选可电子签字的分发单"></th><th>分发时间</th><th>物料</th><th>分发区域</th><th>领用人</th><th>隶属区域负责人</th><th>分发数量</th><th>分发人</th><th>领用确认</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <div class="twrap"><table><thead><tr><th><input type="checkbox" id="signoffSelectAll" aria-label="全选可电子签字的分发单"></th><th>分发时间</th><th>物料</th><th>上级部门</th><th>分发区域</th><th>领用人</th><th>隶属区域负责人</th><th>分发数量</th><th>分发人</th><th>领用确认</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
     $('#dspMonth').onchange = e => { FILTER.dsp = e.target.value || 'all'; W.renderAll(); };
     $('#dspRegion').onchange = e => { FILTER.dspRegion = e.target.value; W.renderAll(); };
     $('#dspAll').onclick = () => { FILTER.dsp = 'all'; FILTER.dspRegion = ''; W.renderAll(); };
@@ -3373,41 +3403,30 @@
       openModal(modalShell('🖼️ 领用签名', `<p>领用人：<b>${W.esc(s.signer)}</b> · ${W.esc(s.sigAt || '')}</p>${s.sigData ? `<img src="${s.sigData}" alt="签名" style="max-width:100%;border:1px solid var(--line);border-radius:8px">` : '<p class="muted">（姓名确认，无手写笔迹）</p>'}`));
     });
   }
-  function claimantOptions(region, selectedId) {
-    const members = W.membersForRegion(region);
+  function claimantOptions(region, selectedId, parentDept) {
+    const members = W.membersForDispatchScope(region, parentDept);
+    if (!members.length) return `<option value="">${parentDept ? '— 暂无可用领用人 —' : '— 请先选择上级部门 —'}</option>`;
     return members.map(member => `<option value="${member.id}" ${selectedId === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role)}）</option>`).join('');
   }
-  const DISPATCH_QC_REGIONS = ['IPQC2', 'IPQC3', 'OQC'];
-  function dispatchParentOfRegion(region) {
-    const id = String(region || '').trim();
-    const label = String(W.REGION_LABEL[id] || id).trim().replace(/\s+/g, '').toUpperCase();
-    if (DISPATCH_QC_REGIONS.includes(id) || label === 'MPIPQC' || label === 'NPIIPQC' || label === 'OQC') return 'QC';
-    return '品质部';
-  }
-  function dispatchParentDepartments() {
-    const parents = [];
-    if (W.REGIONS.some(region => dispatchParentOfRegion(region) === 'QC')) parents.push('QC');
-    if (W.REGIONS.some(region => dispatchParentOfRegion(region) !== 'QC')) parents.push('品质部');
-    return parents.length ? parents : ['品质部'];
-  }
-  function dispatchRegionsForParent(parent) {
-    const target = parent === 'QC' ? 'QC' : '品质部';
-    return W.REGIONS.filter(region => dispatchParentOfRegion(region) === target);
-  }
   function dispatchParentSelectOptions(selected) {
-    const parents = dispatchParentDepartments();
-    const current = parents.includes(selected) ? selected : parents[0];
-    return parents.map(parent => `<option value="${W.esc(parent)}" ${parent === current ? 'selected' : ''}>${W.esc(parent)}</option>`).join('');
+    const parents = W.dispatchParentDepartments();
+    const current = parents.includes(selected) ? selected : '';
+    return '<option value="">— 请选择 —</option>' + parents.map(parent => `<option value="${W.esc(parent)}" ${parent === current ? 'selected' : ''}>${W.esc(parent)}</option>`).join('');
   }
   function dispatchRegionSelectOptions(parent, selected) {
-    const target = dispatchParentDepartments().includes(parent) ? parent : dispatchParentDepartments()[0];
-    const regions = dispatchRegionsForParent(target);
+    const target = W.dispatchParentDepartments().includes(parent) ? parent : '';
+    if (!target) return '<option value="">— 请先选择上级部门 —</option>';
+    const regions = W.dispatchRegionsForParent(target);
     if (selected && !regions.includes(selected) && (W.REGION_LABEL[selected] || '')) regions.unshift(selected);
-    const preferred = regions.includes(selected) ? selected : (regions.find(region => W.membersForRegion(region).length) || regions[0] || '');
-    return regions.map(region => `<option value="${W.esc(region)}" ${region === preferred ? 'selected' : ''}>${W.esc(W.REGION_LABEL[region] || region)}</option>`).join('');
+    const preferred = regions.includes(selected) ? selected : '';
+    return '<option value="">— 可不选 —</option>' + regions.map(region => `<option value="${W.esc(region)}" ${region === preferred ? 'selected' : ''}>${W.esc(W.REGION_LABEL[region] || region)}</option>`).join('');
   }
   function dispatchRegionBelongsToParent(region, parent) {
-    return dispatchParentOfRegion(region) === (parent === 'QC' ? 'QC' : '品质部');
+    return !String(region || '').trim() || W.dispatchParentOfRegion(region) === parent;
+  }
+  function dispatchScopeText(parentDept, region) {
+    const regionText = region ? (W.REGION_LABEL[region] || region) : '';
+    return regionText ? `${parentDept} / ${regionText}` : parentDept;
   }
   function dispatchForm(id, presetAids = []) {
     if (id) return dispatchEditForm(id);
@@ -3415,13 +3434,14 @@
   }
   function dispatchEditForm(id) {
     W.markEdit('dispatches', id);
-    const d = id ? W.get('dispatches', id) : { aid: '', region: W.REGIONS[0] || '', dept: '', subordinateLeaderName: '', qty: '', at: W.nowStr(), claimantId: '', claimantName: '' };
-    const initialParent = dispatchParentOfRegion(d.region);
+    const d = id ? W.get('dispatches', id) : { aid: '', parentDept: '', region: '', dept: '', subordinateLeaderName: '', qty: '', at: W.nowStr(), claimantId: '', claimantName: '' };
+    const initialParent = String(d.parentDept || W.dispatchParentOfRegion(d.region) || '').trim();
+    const initialRegion = String(d.region || '').trim();
     const arrivals = W.list('arrivals')
       .filter(a => W.receiptOf(a.id))
       .sort((x, y) => String(y.arrDate).localeCompare(String(x.arrDate)));
     if (!arrivals.length) { W.toast('请先完成到货批次的实收签收，再进行分发'); return; }
-    if (!W.membersForRegion(d.region).length) { W.toast('当前区域没有可用的区域领用人，请先由系统管理员维护成员名单'); return; }
+    if (!W.membersForDispatchScope(initialRegion, initialParent).length) { W.toast('当前上级部门或分发区域没有可用的领用人，请先由系统管理员维护成员名单'); return; }
     const opts = arrivals.map(a => {
       const mt = W.get('materials', a.mid);
       const disp = W.dispatchedOf(a.id);
@@ -3433,14 +3453,14 @@
       <div class="frow">
         <label>选择到货批次 *<select id="fAid">${opts}</select></label>
         <label>上级部门 *<select id="fRegionParent">${dispatchParentSelectOptions(initialParent)}</select></label>
-        <label>分发区域 *<select id="fRegion">${dispatchRegionSelectOptions(initialParent, d.region)}</select></label>
-        <label>领用人 *<select id="fClaimant">${claimantOptions(d.region, d.claimantId)}</select></label>
+        <label>分发区域<select id="fRegion">${dispatchRegionSelectOptions(initialParent, initialRegion)}</select></label>
+        <label>领用人 *<select id="fClaimant">${claimantOptions(initialRegion, d.claimantId, initialParent)}</select></label>
         <label>隶属区域负责人<input id="fSubordinateLeader" value="${W.esc(d.subordinateLeaderName || '')}" placeholder="可手动输入姓名"></label>
         <label>分发数量 *<input id="fQty" type="number" min="0" step="any" value="${W.esc(d.qty)}"></label>
         <label>分发时间<input id="fAt" value="${W.esc(d.at)}"></label>
       </div>
       <div class="dispatch-context-panel" id="dispatchPurchaseContext"></div>
-      <p class="muted">下发后由指定领用人确认；区域领用人可确认本区域单据，隶属区域领用人只能确认分配给自己的单据。</p>
+      <p class="muted">上级部门必选，分发区域可选；未选分发区域时，领用人按上级部门范围匹配。下发后由指定领用人确认，区域领用人可确认本区域单据，隶属区域领用人只能确认分配给自己的单据。</p>
     `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">保存</button>`), '1100px');
     function refreshDispatchContext() {
       const arrival = W.get('arrivals', $('#fAid').value);
@@ -3457,38 +3477,36 @@
     }
     $('#fAid').onchange = refreshDispatchContext;
     refreshDispatchContext();
-    const refreshClaimants = region => {
-      const options = claimantOptions(region, '');
-      $('#fClaimant').innerHTML = options;
-      if (!options) W.toast('该区域尚未配置区域领用人');
+    const refreshClaimants = (region, parentDept) => {
+      $('#fClaimant').innerHTML = claimantOptions(region, '', parentDept);
     };
     $('#fRegionParent').onchange = e => {
       $('#fRegion').innerHTML = dispatchRegionSelectOptions(e.target.value, '');
-      refreshClaimants($('#fRegion').value);
+      refreshClaimants($('#fRegion').value, e.target.value);
     };
-    $('#fRegion').onchange = e => refreshClaimants(e.target.value);
+    $('#fRegion').onchange = e => refreshClaimants(e.target.value, $('#fRegionParent').value);
     $('#fSave').onclick = () => {
       const qty = W.num($('#fQty').value);
       if (qty <= 0) { W.toast('分发数量必须大于 0'); return; }
       const aid = $('#fAid').value, a = W.get('arrivals', aid);
       const parent = $('#fRegionParent').value;
+      if (!parent) { W.toast('请选择上级部门'); return; }
       const region = $('#fRegion').value;
-      if (!region || !dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
+      if (!dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
       const claimant = W.memberById($('#fClaimant').value);
       if (!claimant) { W.toast('请选择领用人'); return; }
+      if (!W.membersForDispatchScope(region, parent).some(member => member.id === claimant.id)) { W.toast('领用人与上级部门或分发区域不匹配'); return; }
       W.upsert('dispatches', {
-        id, aid, mid: a ? a.mid : '', region, dept: claimant.dept || '', subordinateLeaderName: $('#fSubordinateLeader').value.trim(), qty,
+        id, aid, mid: a ? a.mid : '', parentDept: parent, region, dept: claimant.dept || '', subordinateLeaderName: $('#fSubordinateLeader').value.trim(), qty,
         at: $('#fAt').value || W.nowStr(), byWho: W.me().name || '—',
         claimantId: claimant.id, claimantName: claimant.name
-      }, `下发 ${W.REGION_LABEL[region]} ${claimant.name} ${W.fmtQty(qty)}`);
+      }, `下发 ${dispatchScopeText(parent, region)} ${claimant.name} ${W.fmtQty(qty)}`);
       closeModal(); W.toast('已下发，等待领用人电子签字确认');
     };
   }
 
 
   function dispatchBatchForm(presetAids = []) {
-    const initialRegion = W.REGIONS.find(region => W.membersForRegion(region).length) || W.REGIONS[0] || '';
-    const initialParent = dispatchParentOfRegion(initialRegion);
     const selectedPreset = new Set(presetAids);
     const arrivals = W.list('arrivals')
       .map(arrival => {
@@ -3498,7 +3516,6 @@
       .filter(item => item && item.available > 0)
       .sort((a, b) => String(b.arrival.arrDate).localeCompare(String(a.arrival.arrDate)));
     if (!arrivals.length) { W.toast('没有可下发的已签收物料，请先完成到货签收'); return; }
-    if (!W.membersForRegion(initialRegion).length) { W.toast('当前区域没有可用的领用人，请先维护成员名单'); return; }
     const rows = arrivals.map(({ arrival, receipt, available }) => {
       const material = W.get('materials', arrival.mid);
       const purchase = arrival.pid ? W.get('purchases', arrival.pid) : null;
@@ -3508,15 +3525,15 @@
     }).join('');
     openModal(modalShell('📤 批量物料下发', `
       <div class="frow">
-        <label>上级部门 *<select id="fDispatchParent">${dispatchParentSelectOptions(initialParent)}</select></label>
-        <label>分发区域 *<select id="fDispatchRegion">${dispatchRegionSelectOptions(initialParent, initialRegion)}</select></label>
-        <label>领用人 *<select id="fDispatchClaimant">${claimantOptions(initialRegion, '')}</select></label>
+        <label>上级部门 *<select id="fDispatchParent">${dispatchParentSelectOptions('')}</select></label>
+        <label>分发区域<select id="fDispatchRegion">${dispatchRegionSelectOptions('', '')}</select></label>
+        <label>领用人 *<select id="fDispatchClaimant">${claimantOptions('', '', '')}</select></label>
         <label>隶属区域负责人<input id="fDispatchLeader" placeholder="可手动输入姓名"></label>
         <label>分发时间<input id="fDispatchAt" value="${W.esc(W.nowStr())}"></label>
       </div>
       <div class="batch-bar"><span class="batch-title">选择物料</span><span class="batch-count" id="dispatchBatchCount">已选 0 项</span><button class="btn sm" type="button" id="dispatchBatchAll">全选</button></div>
       <div class="twrap" style="max-height:440px"><table class="dispatch-batch-table"><thead><tr><th><input type="checkbox" id="dispatchBatchSelectAll" aria-label="全选可下发物料"></th><th>物料 / 签收信息</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>可发数量</th><th>本次数量</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="muted">每项物料会分别生成独立分发记录，并保留对应申领、到货和签收追溯关系；勾选后自动带出对应申领字段。</p>
+      <p class="muted">上级部门必选，分发区域可选；未选分发区域时，领用人按上级部门范围匹配。每项物料会分别生成独立分发记录，并保留对应申领、到货和签收追溯关系。</p>
     `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量下发</button>`), '1250px');
     const picks = [...document.querySelectorAll('#modalBox [data-dispatch-pick]')];
     const refreshPicks = () => {
@@ -3541,22 +3558,24 @@
       refreshPicks();
     };
     refreshPicks();
-    const refreshBatchClaimants = region => {
-      $('#fDispatchClaimant').innerHTML = claimantOptions(region, '');
-      if (!region) W.toast('该上级部门暂无分发区域');
-      else if (!W.membersForRegion(region).length) W.toast('该区域尚未配置区域领用人');
-    };
     $('#fDispatchParent').onchange = event => {
-      $('#fDispatchRegion').innerHTML = dispatchRegionSelectOptions(event.target.value, '');
-      refreshBatchClaimants($('#fDispatchRegion').value);
+      const parent = event.target.value;
+      $('#fDispatchRegion').innerHTML = dispatchRegionSelectOptions(parent, '');
+      $('#fDispatchClaimant').innerHTML = claimantOptions('', '', parent);
     };
-    $('#fDispatchRegion').onchange = event => refreshBatchClaimants(event.target.value);
+    $('#fDispatchRegion').onchange = event => {
+      const region = event.target.value;
+      const parent = $('#fDispatchParent').value;
+      $('#fDispatchClaimant').innerHTML = claimantOptions(region, '', parent);
+    };
     $('#fSave').onclick = () => {
       const parent = $('#fDispatchParent').value;
+      if (!parent) { W.toast('请选择上级部门'); return; }
       const region = $('#fDispatchRegion').value;
-      if (!region || !dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
+      if (!dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
       const claimant = W.memberById($('#fDispatchClaimant').value);
       if (!claimant) { W.toast('请选择领用人'); return; }
+      if (!W.membersForDispatchScope(region, parent).some(member => member.id === claimant.id)) { W.toast('领用人与上级部门或分发区域不匹配'); return; }
       const selected = [...document.querySelectorAll('#modalBox [data-dispatch-pick]:checked')].map(pick => {
         const qtyInput = document.querySelector(`#modalBox [data-dispatch-qty="${pick.dataset.dispatchPick}"]`);
         return {
@@ -3575,9 +3594,9 @@
       for (const item of selected) {
         const arrival = W.get('arrivals', item.aid);
         W.upsert('dispatches', {
-          aid: item.aid, mid: arrival ? arrival.mid : '', region, dept: claimant.dept || '', subordinateLeaderName,
+          aid: item.aid, mid: arrival ? arrival.mid : '', parentDept: parent, region, dept: claimant.dept || '', subordinateLeaderName,
           qty: item.qty, at, byWho: W.me().name || '—', claimantId: claimant.id, claimantName: claimant.name
-        }, `批量下发 ${W.REGION_LABEL[region] || region} ${claimant.name} ${W.fmtQty(item.qty)}`);
+        }, `批量下发 ${dispatchScopeText(parent, region)} ${claimant.name} ${W.fmtQty(item.qty)}`);
       }
       closeModal(); W.renderAll(); W.toast(`已完成 ${selected.length} 项物料批量下发`);
     };
@@ -3623,7 +3642,7 @@
     if (!dispatch || W.signoffOf(dispatch.id) || !W.canConfirmDispatch(dispatch)) { W.toast('该分发单当前不可电子签字'); return; }
     const material = W.get('materials', dispatch.mid);
     openModal(modalShell('✍️ 单条电子签字确认', `
-      <p style="margin-bottom:10px">物料：<b>${W.esc(material ? material.name : '?')}</b> · 数量 <b>${W.fmtQty(dispatch.qty)}</b> → ${W.esc(W.REGION_LABEL[dispatch.region] || dispatch.region)}<br><span class="muted">领用人 ${W.esc(dispatch.claimantName || '未指定')} · 隶属区域负责人 ${W.esc(dispatch.subordinateLeaderName || '未填写')} · 分发时间 ${W.esc(dispatch.at)} · 分发人 ${W.esc(dispatch.byWho)}</span></p>
+      <p style="margin-bottom:10px">物料：<b>${W.esc(material ? material.name : '?')}</b> · 数量 <b>${W.fmtQty(dispatch.qty)}</b> → ${W.esc(dashRegionOf(dispatch))}<br><span class="muted">领用人 ${W.esc(dispatch.claimantName || '未指定')} · 隶属区域负责人 ${W.esc(dispatch.subordinateLeaderName || '未填写')} · 分发时间 ${W.esc(dispatch.at)} · 分发人 ${W.esc(dispatch.byWho)}</span></p>
       <canvas id="sigCanvas" class="sigpad" width="560" height="200" style="width:100%"></canvas>
       <div class="frow" style="margin-top:8px">
         <label>电子签字人 *<input id="fSigner" value="${W.esc(W.me().name || '')}"></label>
@@ -3638,7 +3657,7 @@
       const sigData = pad ? pad.getSignature() : '';
       if (pad && !sigData) { W.toast('请先完成电子签名'); return; }
       const sigAt = W.nowStr();
-      W.upsert('signoffs', { did, signer, sigData, sigAt }, `电子签字确认 ${W.REGION_LABEL[dispatch.region] || dispatch.region}：${signer}`);
+      W.upsert('signoffs', { did, signer, sigData, sigAt }, `电子签字确认 ${dashRegionOf(dispatch)}：${signer}`);
       closeModal(); W.renderAll(); W.toast('电子签字确认完成 ✓');
     };
   }
@@ -3650,7 +3669,7 @@
     if (!dispatches.length) { W.toast('请先勾选当前有权电子签字的分发单'); return; }
     const rows = dispatches.map(dispatch => {
       const material = W.get('materials', dispatch.mid);
-      return `<tr><td><b>${W.esc(material ? material.name : '（已删物料）')}</b></td><td>${W.esc(W.REGION_LABEL[dispatch.region] || dispatch.region)}</td><td>${W.esc(dispatch.claimantName || '—')}</td><td>${W.esc(dispatch.subordinateLeaderName || dispatch.dept || '—')}</td><td class="num-cell">${W.fmtQty(dispatch.qty)}</td><td>${W.esc(dispatch.at)}</td></tr>`;
+      return `<tr><td><b>${W.esc(material ? material.name : '（已删物料）')}</b></td><td>${W.esc(dashRegionOf(dispatch))}</td><td>${W.esc(dispatch.claimantName || '—')}</td><td>${W.esc(dispatch.subordinateLeaderName || dispatch.dept || '—')}</td><td class="num-cell">${W.fmtQty(dispatch.qty)}</td><td>${W.esc(dispatch.at)}</td></tr>`;
     }).join('');
     openModal(modalShell('✍️ 批量电子签字确认', `
       <p>共选择 <b>${dispatches.length}</b> 条分发单。一次电子签名将分别写入每条分发记录。</p>
@@ -3670,7 +3689,7 @@
       if (pad && !sigData) { W.toast('请先完成电子签名'); return; }
       const sigAt = W.nowStr();
       for (const dispatch of dispatches) {
-        W.upsert('signoffs', { did: dispatch.id, signer, sigData, sigAt }, `批量电子签字确认 ${W.REGION_LABEL[dispatch.region] || dispatch.region}：${signer}`);
+        W.upsert('signoffs', { did: dispatch.id, signer, sigData, sigAt }, `批量电子签字确认 ${dashRegionOf(dispatch)}：${signer}`);
       }
       closeModal(); W.renderAll(); W.toast(`已完成 ${dispatches.length} 条批量电子签字`);
     };
@@ -3719,7 +3738,7 @@
         if (mat && (!mt || mt.name !== mat)) continue;
         if (region && d.region !== region) continue;
         if (dept && (d.dept || '') !== dept) continue;
-        docsRows.push({ t: '分发', date: d.at, mt: mt ? mt.name : '?', qty: W.fmtQty(d.qty) + (s ? '（已确认）' : '（待确认）'), region: W.REGION_LABEL[d.region] || d.region, by: s ? s.signer : (d.byWho || ''), ref: d });
+        docsRows.push({ t: '分发', date: d.at, mt: mt ? mt.name : '?', qty: W.fmtQty(d.qty) + (s ? '（已确认）' : '（待确认）'), region: dashRegionOf(d), by: s ? s.signer : (d.byWho || ''), ref: d });
       }
     }
     docsRows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -4021,7 +4040,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.37服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.38服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -4783,7 +4802,7 @@
           W.upsert('receipts', { aid: arrival.id, recvQty: qty, recvBy: W.me().name || '导入', recvAt: at }, `导入分发补建签收：${matName} ×${W.fmtQty(qty)}`);
           const claimant = W.membersForRegion(region)[0];
           if (!claimant) throw new Error(`区域「${W.REGION_LABEL[region] || region}」没有可用的区域领用人，无法导入分发`);
-          W.upsert('dispatches', { aid: arrival.id, mid: mt.id, region, dept: claimant.dept || '', subordinateLeaderName: gv('subordinateLeaderName'), qty, at, byWho: W.me().name || '导入', claimantId: claimant.id, claimantName: claimant.name }, `导入分发：${matName} →${region} ${claimant.name} ×${W.fmtQty(qty)}`); ok++;
+          W.upsert('dispatches', { aid: arrival.id, mid: mt.id, parentDept: W.dispatchParentOfRegion(region), region, dept: claimant.dept || '', subordinateLeaderName: gv('subordinateLeaderName'), qty, at, byWho: W.me().name || '导入', claimantId: claimant.id, claimantName: claimant.name }, `导入分发：${matName} →${region} ${claimant.name} ×${W.fmtQty(qty)}`); ok++;
         }
       } catch (e) { fail++; errs.push(`行${lineNo}：${e.message}`); }
     });
@@ -4804,7 +4823,7 @@
       { name: '成员名单', rows: [['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.role, W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、'), member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
       { name: '申领台账', rows: [['申领日期', '存货编码', '存货名称', '规格型号', '请购来源', '申领数量', '已到货', '状态', '用途说明', '使用去向', '申请部门', '申请人', '指定审核人', '指定核准人', '审批模式', '实际审核人', '实际核准人'], ...L('purchases').sort((a, b) => String(a.date).localeCompare(String(b.date))).map(p => { const mt = G('materials', p.mid); return [p.date, mt ? mt.code : '', matName(p.mid), mt ? mt.spec : '', W.purchaseRequestSource(p), p.qty, W.fmtQty(W.arrivalsOf(p.id).reduce((s, a) => s + W.num(a.arrQty), 0)), W.purchaseStatus(p), p.purpose, p.dest, p.dept || '', p.by, p.reviewerName || '', p.approverName || '', W.APPROVAL_MODE_LABELS[p.approvalMode] || '', p.reviewedBy || '', p.approvedBy || '']; })] },
       { name: '到货签收', rows: [['到货日期', '存货编码', '存货名称', '到货数量', '签收状态', '实收数量', '签收人', '签收时间'], ...L('arrivals').sort((a, b) => String(a.arrDate).localeCompare(String(b.arrDate))).map(a => { const rc = W.receiptOf(a.id); const mt = G('materials', a.mid); return [a.arrDate, mt ? mt.code : '', matName(a.mid), a.arrQty, rc ? '已签收' : '待签收', rc ? rc.recvQty : '', rc ? rc.recvBy : '', rc ? rc.recvAt : '']; })] },
-      { name: '分发领用', rows: [['分发时间', '存货编码', '存货名称', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '电子签名时间'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); return [d.at, mt ? mt.code : '', matName(d.mid), W.REGION_LABEL[d.region] || d.region, d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '']; })] },
+      { name: '分发领用', rows: [['分发时间', '存货编码', '存货名称', '上级部门', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '电子签名时间'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); return [d.at, mt ? mt.code : '', matName(d.mid), dispatchParentLabel(d), dispatchRegionLabel(d), d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '']; })] },
       { name: '操作日志', rows: [['时间', '操作人', '动作', '对象', '详情'], ...L('logs').sort((a, b) => a.ts - b.ts).map(l => [new Date(l.ts).toLocaleString('zh-CN'), l.by, l.action, l.entity, l.detail])] }
     ];
     try {
@@ -4818,7 +4837,7 @@
     const rows = [['类型', '日期', '存货编码', '物料', '数量', '区域', '状态', '经手人', '用途/详情']];
     for (const p of W.list('purchases')) { const mt = W.get('materials', p.mid); rows.push(['申领', p.date, mt ? (mt.code || '') : '', mt ? mt.name : '', p.qty, '', W.purchaseStatus(p), p.by, (p.purpose || '') + ' ' + (p.dest || '')]); }
     for (const a of W.list('arrivals')) { const rc = W.receiptOf(a.id); const mt = W.get('materials', a.mid); rows.push(['到货', a.arrDate, mt ? (mt.code || '') : '', mt ? mt.name : '', a.arrQty, '', rc ? '已签收' : '待签收', rc ? rc.recvBy : a.by, '']); }
-    for (const d of W.list('dispatches')) { const s = W.signoffOf(d.id); const mt = W.get('materials', d.mid); rows.push(['分发', d.at, mt ? (mt.code || '') : '', mt ? mt.name : '', d.qty, W.REGION_LABEL[d.region] || d.region, s ? '已确认' : '待领用确认', s ? s.signer : d.byWho, '']); }
+    for (const d of W.list('dispatches')) { const s = W.signoffOf(d.id); const mt = W.get('materials', d.mid); rows.push(['分发', d.at, mt ? (mt.code || '') : '', mt ? mt.name : '', d.qty, dashRegionOf(d), s ? '已确认' : '待领用确认', s ? s.signer : d.byWho, '']); }
     W.downloadBlob(new TextEncoder().encode(W.csvBuild(rows)), `物资台账_${W.today()}.csv`, 'text/csv');
     W.toast('CSV 已导出');
   }

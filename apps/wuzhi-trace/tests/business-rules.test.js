@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { validateMutation } = require('../src/domain/business-rules');
+const { validateMutation, dispatchParentOfRegion } = require('../src/domain/business-rules');
 const { normRec, normalize } = require('../src/domain/model');
 
 function rec(id, fields, ts = Date.now(), by = '张三') {
@@ -281,7 +281,7 @@ test('完整主流程可写入：核准申领 → 到货 → 实收 → 分发 �
     receipts: { r1: rec('r1', { aid: 'a1', recvQty: 10, recvBy: '审核员甲' }) },
     dispatches: {
       d1: rec('d1', {
-        aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 4,
+        aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4,
         claimantId: 'm-lead', claimantName: '领用人甲',
       }),
     },
@@ -319,7 +319,7 @@ test('未签收的到货批次不能分发', () => {
     arrivals: { a1: rec('a1', { pid: 'p1', mid: 'm1', arrQty: 10 }) },
   }).data;
   const dispatch = rec('d1', {
-    aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 1,
+    aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 1,
     claimantId: 'm-lead', claimantName: '领用人甲',
   });
   const violations = validateMutation({
@@ -331,6 +331,98 @@ test('未签收的到货批次不能分发', () => {
   assert.match(violations.join('\n'), /尚未签收/);
 });
 
+test('分发区域上级部门映射完整', () => {
+  const expected = {
+    IPQC2: 'QC', IPQC3: 'QC', OQC: 'QC',
+    量测室二期: 'Metrology Lab', 量测室三期: 'Metrology Lab',
+    实验室二期: 'Rel Lab', 实验室三期: 'Rel Lab',
+    QPM: 'QPM', AIM: 'AIM', SQE: 'SQE', PQE: 'PQE', IQC: 'IQC', 品质办公室: '品质办公室',
+  };
+  for (const [region, parent] of Object.entries(expected)) {
+    assert.equal(dispatchParentOfRegion(region), parent, region);
+  }
+});
+
+test('分发单必须填写上级部门，分发区域可选填写', () => {
+  const data = stateWith({
+    materials: { m1: rec('m1', { name: '无尘布' }) },
+    members,
+    purchases: { p1: purchase() },
+    arrivals: { a1: rec('a1', { pid: 'p1', mid: 'm1', arrQty: 10 }) },
+    receipts: { r1: rec('r1', { aid: 'a1', recvQty: 10 }) },
+  }).data;
+  const scoped = rec('d1', {
+    aid: 'a1', mid: 'm1', parentDept: 'QC', region: '', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  });
+  assert.deepEqual(validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d1: scoped } },
+    fullData: data,
+    who: reviewer,
+  }), []);
+
+  const missingParent = rec('d2', {
+    aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  });
+  const violations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d2: missingParent } },
+    fullData: data,
+    who: reviewer,
+  });
+  assert.match(violations.join('\n'), /上级部门不能为空/);
+});
+
+test('分发区域与上级部门不匹配或领用人不属于上级部门时拒绝保存', () => {
+  const data = stateWith({
+    materials: { m1: rec('m1', { name: '无尘布' }) },
+    members,
+    purchases: { p1: purchase() },
+    arrivals: { a1: rec('a1', { pid: 'p1', mid: 'm1', arrQty: 10 }) },
+    receipts: { r1: rec('r1', { aid: 'a1', recvQty: 10 }) },
+  }).data;
+  const mismatch = rec('d1', {
+    aid: 'a1', mid: 'm1', parentDept: 'QC', region: '实验室二期', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  });
+  const regionViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d1: mismatch } },
+    fullData: data,
+    who: reviewer,
+  });
+  assert.match(regionViolations.join('\n'), /分发区域与上级部门不匹配/);
+
+  const wrongScope = rec('d2', {
+    aid: 'a1', mid: 'm1', parentDept: 'Rel Lab', region: '', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  });
+  const claimantViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d2: wrongScope } },
+    fullData: data,
+    who: reviewer,
+  });
+  assert.match(claimantViolations.join('\n'), /分发领用人与上级部门不一致/);
+});
+
+test('未填写分发区域时，上级部门范围内的区域领用人可电子签字', () => {
+  const dispatch = rec('d1', {
+    aid: 'a1', mid: 'm1', parentDept: 'QC', region: '', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  });
+  const data = stateWith({ members, dispatches: { d1: dispatch } }).data;
+  const signoff = rec('s1', { did: 'd1', signer: '领用人甲' }, Date.now(), '领用人甲');
+  assert.deepEqual(validateMutation({
+    previousData: { tomb: {}, signoffs: {} },
+    nextData: { tomb: {}, signoffs: { s1: signoff } },
+    fullData: data,
+    who: areaLead,
+  }), []);
+});
+
 test('分发数量不能超过该批次实收数量', () => {
   const data = stateWith({
     materials: { m1: rec('m1', { name: '无尘布' }) },
@@ -340,13 +432,13 @@ test('分发数量不能超过该批次实收数量', () => {
     receipts: { r1: rec('r1', { aid: 'a1', recvQty: 5 }) },
     dispatches: {
       d0: rec('d0', {
-        aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 4,
+        aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4,
         claimantId: 'm-lead', claimantName: '领用人甲',
       }),
     },
   }).data;
   const dispatch = rec('d1', {
-    aid: 'a1', mid: 'm1', region: 'IPQC2', qty: 2,
+    aid: 'a1', mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 2,
     claimantId: 'm-lead', claimantName: '领用人甲',
   });
   const violations = validateMutation({

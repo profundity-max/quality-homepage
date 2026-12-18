@@ -1,10 +1,10 @@
-/* 物资申领与消耗追溯 V1.2.37 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.38 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
   const COLLS = ['materials', 'purchases', 'arrivals', 'receipts', 'dispatches', 'signoffs', 'members', 'logs'];
   const FIELDS = ['name', 'spec', 'unit', 'safe', 'note', 'code', 'category', 'mid', 'qty', 'date', 'purpose', 'dest', 'dept',
-    'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'region', 'at', 'byWho',
+    'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'parentDept', 'region', 'at', 'byWho',
     'did', 'signer', 'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail', 'subordinateLeaderName',
     'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
     'reviewComment', 'approvedBy', 'approvedAt', 'approvalComment', 'rejectedBy',
@@ -883,7 +883,14 @@ window.WZ = (function () {
     if (!d || !canConfirm()) return false;
     if (SYNC.admin) return true;
     const regions = memberRegions(ME);
-    if (!regions.length || !regions.includes(String(d.region || ''))) return false;
+    if (!regions.length) return false;
+    const dispatchRegion = String(d.region || '').trim();
+    if (dispatchRegion) {
+      if (!regions.includes(dispatchRegion)) return false;
+    } else {
+      const parentDept = String(d.parentDept || '').trim();
+      if (!parentDept || !regions.some(region => dispatchParentOfRegion(region) === parentDept)) return false;
+    }
     if (ME.role === '区域领用人') return true;
     return Boolean((ME.memberId && d.claimantId === ME.memberId) || (ME.name && d.claimantName === ME.name));
   }
@@ -957,6 +964,51 @@ window.WZ = (function () {
   function membersForRegion(region) {
     return list('members').filter(member => member.enabled !== false && (!region || memberRegions(member).includes(String(region))) && AREA_ROLES.includes(member.role));
   }
+  const DISPATCH_PARENT_ORDER = ['QC', 'Rel Lab', 'Metrology Lab', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室', '品质部'];
+  const DISPATCH_REGION_PARENTS = Object.freeze({
+    IPQC2: 'QC', IPQC3: 'QC', OQC: 'QC',
+    量测室二期: 'Metrology Lab', 量测室三期: 'Metrology Lab',
+    实验室二期: 'Rel Lab', 实验室三期: 'Rel Lab',
+    QPM: 'QPM', AIM: 'AIM', SQE: 'SQE', PQE: 'PQE', IQC: 'IQC', 品质办公室: '品质办公室'
+  });
+  function dispatchParentOfRegion(region) {
+    const raw = String(region || '').trim();
+    if (!raw) return '';
+    if (raw === 'QC') return 'QC';
+    if (DISPATCH_REGION_PARENTS[raw]) return DISPATCH_REGION_PARENTS[raw];
+    const compact = raw.replace(/\s+/g, '').toLowerCase();
+    if (/^mpipqc$|^ipqc2$/.test(compact)) return 'QC';
+    if (/^npiipqc$|^ipqc3$/.test(compact)) return 'QC';
+    if (/^oqc$/.test(compact)) return 'QC';
+    if (/量测室|metrologylab/.test(compact)) return 'Metrology Lab';
+    if (/实验室|rellab/.test(compact)) return 'Rel Lab';
+    if (/^qpm$/.test(compact)) return 'QPM';
+    if (/^aim$/.test(compact)) return 'AIM';
+    if (/^sqe$/.test(compact)) return 'SQE';
+    if (/^pqe$/.test(compact)) return 'PQE';
+    if (/^iqc$/.test(compact)) return 'IQC';
+    if (/品质办公室/.test(compact)) return '品质办公室';
+    return '品质部';
+  }
+  function dispatchParentDepartments() {
+    const present = new Set(REGIONS.map(dispatchParentOfRegion).filter(Boolean));
+    const ordered = DISPATCH_PARENT_ORDER.filter(parent => present.has(parent));
+    const extras = [...present].filter(parent => !DISPATCH_PARENT_ORDER.includes(parent)).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    return ordered.concat(extras);
+  }
+  function dispatchRegionsForParent(parent) {
+    const target = String(parent || '').trim();
+    return !target ? [] : REGIONS.filter(region => dispatchParentOfRegion(region) === target);
+  }
+  function membersForDispatchScope(region, parentDept) {
+    const targetRegion = String(region || '').trim();
+    if (targetRegion) return membersForRegion(targetRegion);
+    const targetParent = String(parentDept || '').trim();
+    if (!targetParent) return [];
+    return list('members').filter(member => member.enabled !== false
+      && AREA_ROLES.includes(member.role)
+      && memberRegions(member).some(item => dispatchParentOfRegion(item) === targetParent));
+  }
   function supervisorsForRegion(region) {
     return list('members').filter(member => member.enabled !== false && member.role === '区域领用人' && (!region || memberRegions(member).includes(String(region))));
   }
@@ -1012,7 +1064,13 @@ window.WZ = (function () {
     const me0 = String(ME.name || '').trim();
     if (String(rec.by || '').trim() === me0) return true;
     if (coll === 'dispatches') {
-      if (!memberRegions(ME).includes(String(rec.region || ''))) return false;
+      const regions = memberRegions(ME);
+      const region = String(rec.region || '').trim();
+      const parentDept = String(rec.parentDept || '').trim();
+      const matched = region
+        ? regions.includes(region)
+        : Boolean(parentDept) && regions.some(item => dispatchParentOfRegion(item) === parentDept);
+      if (!matched) return false;
       if (ME.role === '区域领用人') return true;
       return Boolean((ME.memberId && rec.claimantId === ME.memberId) || (me0 && rec.claimantName === me0));
     }
@@ -1874,7 +1932,7 @@ window.WZ = (function () {
     pullStore, pushStore, pushPending, startAutoSync, stopAutoSync, shareUrl,
     flushOps, scheduleFlush, pendingOps: () => opCount(),
     scopeInfo, scopeLabel, adminKeyHint, normKey, verifyAdminKey, setShowAll, inScope, canOperateRec, teamStats,
-    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, supervisorsForRegion,
+    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, membersForDispatchScope, dispatchParentOfRegion, dispatchParentDepartments, dispatchRegionsForParent, supervisorsForRegion,
     syncBundleText, syncBundleName, syncMergeText, syncCounts, getLastExportAt, markExported, recTouchTs,
     stockOf, burnRateOf, daysLeftOf, alertLevel, purchaseStatus, docStatus, pendingDocs, monthSummary,
     arrivalsOf, dispatchesOf, receiptOf, signoffOf, dispatchedOf,
