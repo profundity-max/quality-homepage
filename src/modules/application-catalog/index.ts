@@ -47,7 +47,7 @@ const applications: readonly PortalApplication[] = [
     summary:
       "支持成员多区域、批量到货签收与下发、批量电子签字、申领两级审批、OA/行政双模板导入与表头自动匹配、模板视图记录隔离、总览仪表盘行政用品/OA耗材请购与下发分类卡、分层下钻与导出、多级部门联动筛选（含QC上级部门归并）、对比图表和台账导出。",
     category: "物资管理",
-    version: "V1.2.35",
+    version: "V1.2.36",
     owner: "品质部",
     status: "available",
     href: "/apps/wuzhi-trace",

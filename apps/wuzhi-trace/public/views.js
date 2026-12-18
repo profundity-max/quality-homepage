@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.35 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.36 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.35 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.36 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1951,7 +1951,6 @@
     const rangeButtons = [
       ['month', '本月'], ['3', '近3个月'], ['6', '近6个月'], ['year', '本年']
     ].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeRange(kind) ? 'active' : ''}" data-ov-range="${kind}">${label}</button>`).join('');
-    const splitHtml = data => `<div class="ov-split"><span><i class="ov-dot admin"></i>行政用品 <b>${W.fmtQty(data.admin)}</b></span><span><i class="ov-dot oa"></i>OA耗材 <b>${W.fmtQty(data.oa)}</b></span></div>`;
     const categoryCards = OV_PURCHASE_TYPES.map(type => {
       const purchaseQty = type.key === 'admin' ? summary.purchase.admin : summary.purchase.oa;
       const purchaseCount = type.key === 'admin' ? summary.purchase.adminCount : summary.purchase.oaCount;
@@ -1985,11 +1984,6 @@
           <label>部门<select id="ovDept">${deptOptions}</select></label>
           <div class="ov-quick-ranges"><span class="mgmt-filter-label">快捷时间</span>${rangeButtons}</div>
         </div>
-      </div>
-      <div class="ov-kpi-grid">
-        <div class="mgmt-kpi blue ov-kpi" data-ov-kpi="purchase"><span class="l">${W.esc(periodLabel)}总请购量</span><span class="v">${W.fmtQty(summary.purchase.total)}</span>${splitHtml(summary.purchase)}<span class="s">${summary.purchase.count} 笔申领</span></div>
-        <div class="mgmt-kpi orange ov-kpi" data-ov-kpi="consumption"><span class="l">${W.esc(periodLabel)}总消耗量</span><span class="v">${W.fmtQty(summary.consumption.total)}</span>${splitHtml(summary.consumption)}<span class="s">已电子签字确认 · ${summary.consumption.count} 笔</span></div>
-        <div class="mgmt-kpi cyan ov-kpi" data-ov-kpi="dispatch"><span class="l">${W.esc(periodLabel)}总下发量</span><span class="v">${W.fmtQty(summary.dispatch.total)}</span>${splitHtml(summary.dispatch)}<span class="s">${summary.dispatch.count} 笔下发</span></div>
       </div>
       <div class="ov-category-grid">${categoryCards}</div>
       <div class="ov-chart-grid">
@@ -3976,7 +3970,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.35服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.36服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
