@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.36 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.37 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.36 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.37 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -3377,6 +3377,38 @@
     const members = W.membersForRegion(region);
     return members.map(member => `<option value="${member.id}" ${selectedId === member.id ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role)}）</option>`).join('');
   }
+  const DISPATCH_QC_REGIONS = ['IPQC2', 'IPQC3', 'OQC'];
+  function dispatchParentOfRegion(region) {
+    const id = String(region || '').trim();
+    const label = String(W.REGION_LABEL[id] || id).trim().replace(/\s+/g, '').toUpperCase();
+    if (DISPATCH_QC_REGIONS.includes(id) || label === 'MPIPQC' || label === 'NPIIPQC' || label === 'OQC') return 'QC';
+    return '品质部';
+  }
+  function dispatchParentDepartments() {
+    const parents = [];
+    if (W.REGIONS.some(region => dispatchParentOfRegion(region) === 'QC')) parents.push('QC');
+    if (W.REGIONS.some(region => dispatchParentOfRegion(region) !== 'QC')) parents.push('品质部');
+    return parents.length ? parents : ['品质部'];
+  }
+  function dispatchRegionsForParent(parent) {
+    const target = parent === 'QC' ? 'QC' : '品质部';
+    return W.REGIONS.filter(region => dispatchParentOfRegion(region) === target);
+  }
+  function dispatchParentSelectOptions(selected) {
+    const parents = dispatchParentDepartments();
+    const current = parents.includes(selected) ? selected : parents[0];
+    return parents.map(parent => `<option value="${W.esc(parent)}" ${parent === current ? 'selected' : ''}>${W.esc(parent)}</option>`).join('');
+  }
+  function dispatchRegionSelectOptions(parent, selected) {
+    const target = dispatchParentDepartments().includes(parent) ? parent : dispatchParentDepartments()[0];
+    const regions = dispatchRegionsForParent(target);
+    if (selected && !regions.includes(selected) && (W.REGION_LABEL[selected] || '')) regions.unshift(selected);
+    const preferred = regions.includes(selected) ? selected : (regions.find(region => W.membersForRegion(region).length) || regions[0] || '');
+    return regions.map(region => `<option value="${W.esc(region)}" ${region === preferred ? 'selected' : ''}>${W.esc(W.REGION_LABEL[region] || region)}</option>`).join('');
+  }
+  function dispatchRegionBelongsToParent(region, parent) {
+    return dispatchParentOfRegion(region) === (parent === 'QC' ? 'QC' : '品质部');
+  }
   function dispatchForm(id, presetAids = []) {
     if (id) return dispatchEditForm(id);
     return dispatchBatchForm(presetAids);
@@ -3384,6 +3416,7 @@
   function dispatchEditForm(id) {
     W.markEdit('dispatches', id);
     const d = id ? W.get('dispatches', id) : { aid: '', region: W.REGIONS[0] || '', dept: '', subordinateLeaderName: '', qty: '', at: W.nowStr(), claimantId: '', claimantName: '' };
+    const initialParent = dispatchParentOfRegion(d.region);
     const arrivals = W.list('arrivals')
       .filter(a => W.receiptOf(a.id))
       .sort((x, y) => String(y.arrDate).localeCompare(String(x.arrDate)));
@@ -3399,7 +3432,8 @@
     openModal(modalShell(id ? '✏️ 编辑分发' : '📤 物料下发', `
       <div class="frow">
         <label>选择到货批次 *<select id="fAid">${opts}</select></label>
-        <label>分发区域 *<select id="fRegion">${W.REGIONS.map(r => `<option value="${r}" ${d.region === r ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
+        <label>上级部门 *<select id="fRegionParent">${dispatchParentSelectOptions(initialParent)}</select></label>
+        <label>分发区域 *<select id="fRegion">${dispatchRegionSelectOptions(initialParent, d.region)}</select></label>
         <label>领用人 *<select id="fClaimant">${claimantOptions(d.region, d.claimantId)}</select></label>
         <label>隶属区域负责人<input id="fSubordinateLeader" value="${W.esc(d.subordinateLeaderName || '')}" placeholder="可手动输入姓名"></label>
         <label>分发数量 *<input id="fQty" type="number" min="0" step="any" value="${W.esc(d.qty)}"></label>
@@ -3423,16 +3457,23 @@
     }
     $('#fAid').onchange = refreshDispatchContext;
     refreshDispatchContext();
-    $('#fRegion').onchange = e => {
-      const options = claimantOptions(e.target.value, '');
+    const refreshClaimants = region => {
+      const options = claimantOptions(region, '');
       $('#fClaimant').innerHTML = options;
       if (!options) W.toast('该区域尚未配置区域领用人');
     };
+    $('#fRegionParent').onchange = e => {
+      $('#fRegion').innerHTML = dispatchRegionSelectOptions(e.target.value, '');
+      refreshClaimants($('#fRegion').value);
+    };
+    $('#fRegion').onchange = e => refreshClaimants(e.target.value);
     $('#fSave').onclick = () => {
       const qty = W.num($('#fQty').value);
       if (qty <= 0) { W.toast('分发数量必须大于 0'); return; }
       const aid = $('#fAid').value, a = W.get('arrivals', aid);
+      const parent = $('#fRegionParent').value;
       const region = $('#fRegion').value;
+      if (!region || !dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
       const claimant = W.memberById($('#fClaimant').value);
       if (!claimant) { W.toast('请选择领用人'); return; }
       W.upsert('dispatches', {
@@ -3446,7 +3487,8 @@
 
 
   function dispatchBatchForm(presetAids = []) {
-    const initialRegion = W.REGIONS[0] || '';
+    const initialRegion = W.REGIONS.find(region => W.membersForRegion(region).length) || W.REGIONS[0] || '';
+    const initialParent = dispatchParentOfRegion(initialRegion);
     const selectedPreset = new Set(presetAids);
     const arrivals = W.list('arrivals')
       .map(arrival => {
@@ -3466,7 +3508,8 @@
     }).join('');
     openModal(modalShell('📤 批量物料下发', `
       <div class="frow">
-        <label>分发区域 *<select id="fDispatchRegion">${W.REGIONS.map(region => `<option value="${region}" ${region === initialRegion ? 'selected' : ''}>${W.REGION_LABEL[region]}</option>`).join('')}</select></label>
+        <label>上级部门 *<select id="fDispatchParent">${dispatchParentSelectOptions(initialParent)}</select></label>
+        <label>分发区域 *<select id="fDispatchRegion">${dispatchRegionSelectOptions(initialParent, initialRegion)}</select></label>
         <label>领用人 *<select id="fDispatchClaimant">${claimantOptions(initialRegion, '')}</select></label>
         <label>隶属区域负责人<input id="fDispatchLeader" placeholder="可手动输入姓名"></label>
         <label>分发时间<input id="fDispatchAt" value="${W.esc(W.nowStr())}"></label>
@@ -3498,12 +3541,20 @@
       refreshPicks();
     };
     refreshPicks();
-    $('#fDispatchRegion').onchange = event => {
-      $('#fDispatchClaimant').innerHTML = claimantOptions(event.target.value, '');
-      if (!W.membersForRegion(event.target.value).length) W.toast('该区域尚未配置区域领用人');
+    const refreshBatchClaimants = region => {
+      $('#fDispatchClaimant').innerHTML = claimantOptions(region, '');
+      if (!region) W.toast('该上级部门暂无分发区域');
+      else if (!W.membersForRegion(region).length) W.toast('该区域尚未配置区域领用人');
     };
+    $('#fDispatchParent').onchange = event => {
+      $('#fDispatchRegion').innerHTML = dispatchRegionSelectOptions(event.target.value, '');
+      refreshBatchClaimants($('#fDispatchRegion').value);
+    };
+    $('#fDispatchRegion').onchange = event => refreshBatchClaimants(event.target.value);
     $('#fSave').onclick = () => {
+      const parent = $('#fDispatchParent').value;
       const region = $('#fDispatchRegion').value;
+      if (!region || !dispatchRegionBelongsToParent(region, parent)) { W.toast('分发区域与上级部门不匹配'); return; }
       const claimant = W.memberById($('#fDispatchClaimant').value);
       if (!claimant) { W.toast('请选择领用人'); return; }
       const selected = [...document.querySelectorAll('#modalBox [data-dispatch-pick]:checked')].map(pick => {
@@ -3970,7 +4021,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.36服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.37服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
