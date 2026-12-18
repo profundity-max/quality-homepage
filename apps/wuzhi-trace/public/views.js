@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.34 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.35 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -852,7 +852,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.34 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.35 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -915,8 +915,13 @@
     { key: 'phase2Qty', label: '二期下发', color: '#0ea5e9' },
     { key: 'phase3Qty', label: '三期下发', color: '#10b981' }
   ];
-  const MGMT_TOP_DEPARTMENTS = ['品质部', '品质管理部'];
+  const MGMT_TOP_DEPARTMENTS = ['品质部', '品质管理部', 'QC'];
   const MGMT_SUB_DEPARTMENTS = ['MP IPQC', 'NPI IPQC', '量测室', '实验室', 'QPM', 'AIM', 'SQE', 'PQE', '品质办公室', 'OQC', 'IQC'];
+  const MGMT_SUB_DEPARTMENT_PARENTS = Object.freeze({
+    'MP IPQC': 'QC',
+    'NPI IPQC': 'QC',
+    'OQC': 'QC'
+  });
 
   function mgmtNormalizeSubDepartment(value) {
     const raw = String(value == null ? '' : value).trim();
@@ -951,7 +956,14 @@
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return '未填写部门';
     if (MGMT_TOP_DEPARTMENTS.includes(raw)) return raw;
+    const normalized = mgmtNormalizeSubDepartment(raw);
+    if (MGMT_SUB_DEPARTMENT_PARENTS[normalized]) return MGMT_SUB_DEPARTMENT_PARENTS[normalized];
     return mgmtIsSubDepartmentValue(raw) ? '品质部' : raw;
+  }
+
+  function mgmtResolvedTopDept(subDept, fallbackDept) {
+    const normalized = mgmtNormalizeSubDepartment(subDept);
+    return MGMT_SUB_DEPARTMENT_PARENTS[normalized] || mgmtTopDeptValue(fallbackDept);
   }
 
   function mgmtPurchaseSubDept(purchase) {
@@ -1000,8 +1012,8 @@
 
   function mgmtDepartmentNames(purchases, consumption) {
     const names = new Set(MGMT_TOP_DEPARTMENTS);
-    purchases.forEach(purchase => names.add(mgmtTopDeptValue(purchase.mgmtDept || purchase.dept || dashDepartmentOf(purchase))));
-    consumption.forEach(detail => names.add(mgmtTopDeptValue(detail.mgmtDept || detail.dept)));
+    purchases.forEach(purchase => names.add(mgmtResolvedTopDept(mgmtPurchaseSubDept(purchase), purchase.dept || dashDepartmentOf(purchase))));
+    consumption.forEach(detail => names.add(mgmtResolvedTopDept(mgmtConsumptionSubDept(detail), detail.dept)));
     return [...names].map(value => String(value || '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
 
@@ -1020,12 +1032,15 @@
 
   function mgmtFilteredPurchases(purchases, filters) {
     const selected = mgmtSelectionKeys(filters.departments);
-    return purchases.map(purchase => ({
-      ...purchase,
-      mgmtDept: mgmtTopDeptValue(purchase.dept || dashDepartmentOf(purchase)),
-      mgmtSubDept: mgmtPurchaseSubDept(purchase),
-      mgmtQty: W.num(purchase.qty)
-    })).filter(item => {
+    return purchases.map(purchase => {
+      const mgmtSubDept = mgmtPurchaseSubDept(purchase);
+      return {
+        ...purchase,
+        mgmtDept: mgmtResolvedTopDept(mgmtSubDept, purchase.dept || dashDepartmentOf(purchase)),
+        mgmtSubDept,
+        mgmtQty: W.num(purchase.qty)
+      };
+    }).filter(item => {
       const month = W.monthOf(item.date);
       if (month < filters.start || month > filters.end) return false;
       return mgmtSelectionMatches(item, selected);
@@ -1034,12 +1049,15 @@
 
   function mgmtFilteredConsumption(consumption, filters) {
     const selected = mgmtSelectionKeys(filters.departments);
-    return consumption.map(detail => ({
-      ...detail,
-      mgmtDept: mgmtTopDeptValue(detail.dept),
-      mgmtSubDept: mgmtConsumptionSubDept(detail),
-      mgmtQty: W.num(detail.qty)
-    })).filter(item => {
+    return consumption.map(detail => {
+      const mgmtSubDept = mgmtConsumptionSubDept(detail);
+      return {
+        ...detail,
+        mgmtDept: mgmtResolvedTopDept(mgmtSubDept, detail.dept),
+        mgmtSubDept,
+        mgmtQty: W.num(detail.qty)
+      };
+    }).filter(item => {
       const month = W.monthOf(item.date);
       if (month < filters.start || month > filters.end) return false;
       return mgmtSelectionMatches(item, selected);
@@ -1361,7 +1379,8 @@
     ].join('');
     const subDeptChips = subDepartments.map(dept => {
       const key = `sub:${dept}`;
-      return `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(key) ? 'active' : ''}" data-mgmt-dept="${W.esc(key)}" aria-pressed="${selectedDepartments.has(key) ? 'true' : 'false'}">${W.esc(dept)}</button>`;
+      const parent = MGMT_SUB_DEPARTMENT_PARENTS[dept] || '';
+      return `<button type="button" class="mgmt-dept-chip ${selectedDepartments.has(key) ? 'active' : ''}" data-mgmt-dept="${W.esc(key)}" aria-pressed="${selectedDepartments.has(key) ? 'true' : 'false'}"${parent ? ` title="上级部门：${W.esc(parent)}"` : ''}>${W.esc(dept)}</button>`;
     }).join('');
     const tabs = MGMT_DETAIL_MODES.map(mode => `<button type="button" class="mgmt-detail-tab ${activeMode === mode.key ? 'active' : ''}" data-mgmt-detail="${mode.key}" role="tab" aria-selected="${activeMode === mode.key ? 'true' : 'false'}">${W.esc(mode.label)}</button>`).join('');
     let detailSummary = '';
@@ -1934,18 +1953,18 @@
     ].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeRange(kind) ? 'active' : ''}" data-ov-range="${kind}">${label}</button>`).join('');
     const splitHtml = data => `<div class="ov-split"><span><i class="ov-dot admin"></i>行政用品 <b>${W.fmtQty(data.admin)}</b></span><span><i class="ov-dot oa"></i>OA耗材 <b>${W.fmtQty(data.oa)}</b></span></div>`;
     const categoryCards = OV_PURCHASE_TYPES.map(type => {
-      const consumptionQty = type.key === 'admin' ? summary.consumption.admin : summary.consumption.oa;
-      const consumptionCount = type.key === 'admin' ? summary.consumption.adminCount : summary.consumption.oaCount;
+      const purchaseQty = type.key === 'admin' ? summary.purchase.admin : summary.purchase.oa;
+      const purchaseCount = type.key === 'admin' ? summary.purchase.adminCount : summary.purchase.oaCount;
       const dispatchQty = type.key === 'admin' ? summary.dispatch.admin : summary.dispatch.oa;
       const dispatchCount = type.key === 'admin' ? summary.dispatch.adminCount : summary.dispatch.oaCount;
       return `<div class="card ov-category-card ov-category-${type.key}" data-ov-category="${type.key}">
         <div class="ov-category-head">
-          <div><h3><i class="ov-dot ${type.key}"></i>${W.esc(type.label)}</h3><span class="muted">消耗按电子签字时间归月 · 下发按分发日期归月</span></div>
+          <div><h3><i class="ov-dot ${type.key}"></i>${W.esc(type.label)}</h3><span class="muted">请购按申领日期归月 · 下发消耗按分发日期归月</span></div>
           <button type="button" class="btn sm" data-ov-category-drill="${type.key}">查看明细</button>
         </div>
         <div class="ov-category-values">
-          <div class="ov-category-metric" data-ov-category-metric="consumption"><span class="l">${W.esc(periodLabel)}消耗总数量</span><strong class="v">${W.fmtQty(consumptionQty)}</strong><span class="s">已电子签字 · ${consumptionCount} 笔</span></div>
-          <div class="ov-category-metric" data-ov-category-metric="dispatch"><span class="l">${W.esc(periodLabel)}下发总数量</span><strong class="v">${W.fmtQty(dispatchQty)}</strong><span class="s">${dispatchCount} 笔下发</span></div>
+          <div class="ov-category-metric" data-ov-category-metric="purchase"><span class="l">${W.esc(periodLabel)}请购总数量</span><strong class="v">${W.fmtQty(purchaseQty)}</strong><span class="s">${purchaseCount} 笔申领</span></div>
+          <div class="ov-category-metric" data-ov-category-metric="dispatch"><span class="l">${W.esc(periodLabel)}下发消耗总数量</span><strong class="v">${W.fmtQty(dispatchQty)}</strong><span class="s">${dispatchCount} 笔下发</span></div>
         </div>
       </div>`;
     }).join('');
@@ -3957,7 +3976,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.34服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.35服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

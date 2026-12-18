@@ -81,12 +81,12 @@ try {
   assert.match(await kpiText('purchase'), /当月总请购量.*行政用品 100.*OA耗材 250/);
   assert.match(await kpiText('consumption'), /当月总消耗量.*行政用品 80.*OA耗材 90/);
   assert.match(await kpiText('dispatch'), /当月总下发量.*行政用品 80.*OA耗材 150/);
-  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'purchase'), 100);
   assert.equal(await categoryValue('admin', 'dispatch'), 80);
-  assert.equal(await categoryValue('oa', 'consumption'), 90);
+  assert.equal(await categoryValue('oa', 'purchase'), 250);
   assert.equal(await categoryValue('oa', 'dispatch'), 150);
-  assert.match(await categoryText('admin'), /行政用品.*当月消耗总数量.*80.*当月下发总数量.*80/);
-  assert.match(await categoryText('oa'), /OA耗材.*当月消耗总数量.*90.*当月下发总数量.*150/);
+  assert.match(await categoryText('admin'), /行政用品.*当月请购总数量.*100.*当月下发消耗总数量.*80/);
+  assert.match(await categoryText('oa'), /OA耗材.*当月请购总数量.*250.*当月下发消耗总数量.*150/);
 
   const chart = name => page.locator(`svg[data-ov-chart="${name}"]`);
   assert.equal(await chart('type').count(), 1);
@@ -152,9 +152,9 @@ try {
   assert.equal(await kpi('purchase'), 200);
   assert.equal(await kpi('consumption'), 60);
   assert.equal(await kpi('dispatch'), 100);
-  assert.equal(await categoryValue('admin', 'consumption'), 0);
+  assert.equal(await categoryValue('admin', 'purchase'), 0);
   assert.equal(await categoryValue('admin', 'dispatch'), 0);
-  assert.equal(await categoryValue('oa', 'consumption'), 60);
+  assert.equal(await categoryValue('oa', 'purchase'), 200);
   assert.equal(await categoryValue('oa', 'dispatch'), 100);
   assert.match((await page.locator('.ov-phase-card').textContent()).replace(/\s+/g, ' '), /三期 100（100\.0%）/);
   assert.equal(await chart('department').locator('rect[data-ov-click="dept"]').count(), 1);
@@ -165,9 +165,9 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '100');
   assert.equal(await kpi('consumption'), 80);
   assert.equal(await kpi('dispatch'), 80);
-  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'purchase'), 100);
   assert.equal(await categoryValue('admin', 'dispatch'), 80);
-  assert.equal(await categoryValue('oa', 'consumption'), 0);
+  assert.equal(await categoryValue('oa', 'purchase'), 0);
   assert.equal(await categoryValue('oa', 'dispatch'), 0);
   assert.equal(await chart('type').locator('rect[data-ov-type="oa"]').count(), 0);
   const adminDeptBars = await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })).filter(item => item.value > 0));
@@ -186,16 +186,16 @@ try {
   assert.equal(await kpi('purchase'), 30);
   assert.equal(await kpi('consumption'), 0);
   assert.equal(await kpi('dispatch'), 30);
-  assert.equal(await categoryValue('admin', 'consumption'), 0);
-  assert.equal(await categoryValue('oa', 'consumption'), 0);
+  assert.equal(await categoryValue('admin', 'purchase'), 0);
+  assert.equal(await categoryValue('oa', 'purchase'), 30);
   assert.equal(await categoryValue('oa', 'dispatch'), 30);
   await page.locator('[data-ov-range="month"]').click();
   await page.waitForFunction(() => document.querySelector('[data-ov-kpi="purchase"] .v')?.textContent === '350');
   assert.equal(await kpi('consumption'), 170);
   assert.equal(await kpi('dispatch'), 230);
-  assert.equal(await categoryValue('admin', 'consumption'), 80);
+  assert.equal(await categoryValue('admin', 'purchase'), 100);
   assert.equal(await categoryValue('admin', 'dispatch'), 80);
-  assert.equal(await categoryValue('oa', 'consumption'), 90);
+  assert.equal(await categoryValue('oa', 'purchase'), 250);
   assert.equal(await categoryValue('oa', 'dispatch'), 150);
 
   await page.locator('[data-ov-category="admin"] [data-ov-category-drill]').click();
