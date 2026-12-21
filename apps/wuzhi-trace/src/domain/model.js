@@ -14,7 +14,7 @@ const COLLECTIONS = Object.freeze([
 const FIELDS = Object.freeze([
   'name', 'spec', 'unit', 'safe', 'note', 'code', 'category', 'mid', 'qty',
   'date', 'purpose', 'dest', 'dept', 'pid', 'arrQty', 'arrDate', 'aid',
-  'recvQty', 'recvBy', 'recvAt', 'parentDept', 'region', 'at', 'byWho', 'did', 'signer',
+  'recvQty', 'recvBy', 'recvAt', 'parentDept', 'parentDispatchId', 'dispatchLevel', 'region', 'at', 'byWho', 'did', 'signer',
   'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail',
   'subordinateLeaderName',
   'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy',

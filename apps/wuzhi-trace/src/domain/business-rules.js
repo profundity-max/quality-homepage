@@ -311,6 +311,19 @@ function canSignForDispatch(who, dispatch) {
   );
 }
 
+function canContinueDispatch(who, parent, fullData) {
+  if (!who || !parent || !AREA_ROLES.has(who.role)) return false;
+  const signoff = Object.values((fullData && fullData.signoffs) || {}).find((record) => record.did === parent.id);
+  if (!signoff) return false;
+  const claimant = findMember(fullData, parent.claimantId, parent.claimantName);
+  if (!claimant) return false;
+  const claimantMatch = (who.memberId && String(who.memberId) === String(claimant.id))
+    || (who.name && String(who.name).trim() === String(parent.claimantName || '').trim());
+  if (!claimantMatch) return false;
+  if (who.authMode === 'qnexus' && String(signoff.signer || '') !== String(who.name || '')) return false;
+  return true;
+}
+
 function validatePurchaseTransition(before, after, who, fullData) {
   const violations = [];
   const previous = purchaseApprovalStatus(before);
@@ -523,8 +536,16 @@ function validatePermissions({ previousData, nextData, fullData, who }) {
       }
 
       if (['arrivals', 'receipts', 'dispatches'].includes(collection) && !canOperateFlow(who)) {
-        violations.push(`${collection}/${id}：只有审核员、核准员或管理员可以执行到货、签收和分发`);
-        continue;
+        const childCreate = collection === 'dispatches' && !before && after && String(after.parentDispatchId || '').trim();
+        if (!childCreate) {
+          violations.push(`${collection}/${id}：只有审核员、核准员或管理员可以执行到货、签收和分发`);
+          continue;
+        }
+        const parent = fullData.dispatches && fullData.dispatches[after.parentDispatchId];
+        if (!canContinueDispatch(who, parent, fullData)) {
+          violations.push(`dispatches/${id}：只有上级分发签收人或管理员可以继续下发`);
+          continue;
+        }
       }
 
       if (!admin && before && OWNER_CONTROLLED_COLLECTIONS.has(collection)) {
@@ -583,6 +604,13 @@ function validatePermissions({ previousData, nextData, fullData, who }) {
       if (dependent || referenced) {
         violations.push(`members/${id}：该成员仍被下属或历史分发引用，请改为停用而不是删除`);
       }
+    }
+    const deletingDispatch = previousData.dispatches && previousData.dispatches[id];
+    if (deletingDispatch) {
+      const children = Object.values(previousData.dispatches || {}).filter(
+        (record) => record.id !== id && record.parentDispatchId === id,
+      );
+      if (children.length) violations.push(`dispatches/${id}：该分发已有下级流转记录，不能删除`);
     }
     if (admin) continue;
     let owner = '';
@@ -729,28 +757,76 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
 
   if (collection === 'dispatches') {
     if (!positiveNumber(after.qty)) violations.push('分发数量必须大于 0');
+    const parentDispatchId = String(after.parentDispatchId || '').trim();
+    const isChildDispatch = Boolean(parentDispatchId);
     if (after.aid) {
       const arrival = fullData.arrivals[after.aid];
-      const receipt = Object.values(fullData.receipts || {}).find(
-        (record) => record.aid === after.aid,
-      );
       if (!arrival) {
         violations.push('分发记录关联的到货记录不存在');
       } else if (arrival.mid !== after.mid) {
         violations.push('分发的物料与到货批次不一致');
       }
-      if (!receipt) {
-        violations.push('到货批次尚未签收，不能分发');
-      } else {
-        const dispatchedOthers = sumOtherRecords(
-          fullData.dispatches,
-          after.id,
+      if (!isChildDispatch) {
+        const receipt = Object.values(fullData.receipts || {}).find(
           (record) => record.aid === after.aid,
         );
-        if (dispatchedOthers + Number(after.qty) > Number(receipt.recvQty) + QUANTITY_EPSILON) {
-          violations.push('累计分发数量不能超过该批次的实收数量');
+        if (!receipt) {
+          violations.push('到货批次尚未签收，不能分发');
+        } else {
+          const dispatchedOthers = sumOtherRecords(
+            fullData.dispatches,
+            after.id,
+            (record) => record.aid === after.aid && !record.parentDispatchId,
+          );
+          if (dispatchedOthers + Number(after.qty) > Number(receipt.recvQty) + QUANTITY_EPSILON) {
+            violations.push('累计分发数量不能超过该批次的实收数量');
+          }
         }
       }
+    }
+    if (isChildDispatch) {
+      const parent = fullData.dispatches[parentDispatchId];
+      if (!parent) {
+        violations.push('上级分发记录不存在');
+      } else {
+        const parentSigned = Object.values(fullData.signoffs || {}).some(
+          (signoff) => signoff.did === parent.id,
+        );
+        if (!parentSigned) violations.push('上级分发尚未签收确认，不能继续下发');
+        if (String(parent.mid || '') !== String(after.mid || '')) {
+          violations.push('继续下发的物料必须与上级分发一致');
+        }
+        const childOthers = sumOtherRecords(
+          fullData.dispatches,
+          after.id,
+          (record) => record.parentDispatchId === parent.id,
+        );
+        if (childOthers + Number(after.qty) > Number(parent.qty) + QUANTITY_EPSILON) {
+          violations.push('累计下发数量不能超过上级分发数量');
+        }
+        const seen = new Set([after.id]);
+        let cursor = parent;
+        let depth = 0;
+        while (cursor && depth < 100) {
+          if (seen.has(cursor.id)) {
+            violations.push('分发流转关系不能形成循环');
+            break;
+          }
+          seen.add(cursor.id);
+          cursor = cursor.parentDispatchId
+            ? fullData.dispatches[cursor.parentDispatchId]
+            : null;
+          depth += 1;
+        }
+      }
+    }
+    const childTotal = sumOtherRecords(
+      fullData.dispatches,
+      after.id,
+      (record) => record.parentDispatchId === after.id,
+    );
+    if (childTotal > Number(after.qty) + QUANTITY_EPSILON) {
+      violations.push('分发数量不能小于已继续下发的数量');
     }
     const parentDept = String(after.parentDept || '').trim();
     const region = String(after.region || '').trim();
@@ -835,6 +911,7 @@ module.exports = {
   canOperateFlow,
   canReview,
   canSignForDispatch,
+  canContinueDispatch,
   dispatchParentOfRegion,
   dispatchRegionMatchesParent,
   approvalRouteSnapshot,

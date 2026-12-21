@@ -1,10 +1,10 @@
-/* 物资申领与消耗追溯 V1.2.38 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.39 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
   const COLLS = ['materials', 'purchases', 'arrivals', 'receipts', 'dispatches', 'signoffs', 'members', 'logs'];
   const FIELDS = ['name', 'spec', 'unit', 'safe', 'note', 'code', 'category', 'mid', 'qty', 'date', 'purpose', 'dest', 'dept',
-    'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'parentDept', 'region', 'at', 'byWho',
+    'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'parentDept', 'parentDispatchId', 'dispatchLevel', 'region', 'at', 'byWho',
     'did', 'signer', 'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail', 'subordinateLeaderName',
     'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
     'reviewComment', 'approvedBy', 'approvedAt', 'approvalComment', 'rejectedBy',
@@ -894,6 +894,16 @@ window.WZ = (function () {
     if (ME.role === '区域领用人') return true;
     return Boolean((ME.memberId && d.claimantId === ME.memberId) || (ME.name && d.claimantName === ME.name));
   }
+  function canContinueDispatch(parent) {
+    if (!parent || !signoffOf(parent.id)) return false;
+    if (SYNC.admin || canEditFlow()) return true;
+    if (!AREA_ROLES.includes(ME.role) || !isMemberMatched()) return false;
+    const claimant = memberById(parent.claimantId);
+    return Boolean(
+      (ME.memberId && claimant && String(ME.memberId) === String(claimant.id))
+      || (ME.name && parent.claimantName && String(ME.name).trim() === String(parent.claimantName).trim())
+    );
+  }
   function purchaseApprovalStatus(record) {
     const status = String(record && record.approvalStatus || '');
     return APPROVAL_STATUSES.includes(status) ? status : APPROVAL_APPROVED;
@@ -1198,6 +1208,10 @@ window.WZ = (function () {
   function remove(coll, id, logDetail) {
     const rec = state.data[coll][id];
     if (!rec) return;
+    if (coll === 'dispatches' && list('dispatches').some(item => item.parentDispatchId === id)) {
+      toast('该分发已有下级流转记录，不能删除');
+      return;
+    }
     delete state.data[coll][id];
     const t = Math.max(Date.now(), (Number(rec.ts) || 0) + 1, (Number(state.data.tomb[id]) || 0) + 1);
     state.data.tomb[id] = t;
@@ -1217,9 +1231,25 @@ window.WZ = (function () {
   /* ---------------- 派生计算纯函数 ---------------- */
   function arrivalsOf(pid) { return list('arrivals').filter(a => a.pid === pid); }
   function dispatchesOf(aid) { return list('dispatches').filter(d => d.aid === aid); }
+  function dispatchChildren(parentId) {
+    return list('dispatches').filter(d => d.parentDispatchId && d.parentDispatchId === parentId)
+      .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id).localeCompare(String(b.id)));
+  }
+  function dispatchChildQty(parentId) { return dispatchChildren(parentId).reduce((s, d) => s + num(d.qty), 0); }
+  function dispatchRemainingQty(dispatch) { return Math.max(0, num(dispatch && dispatch.qty) - dispatchChildQty(dispatch && dispatch.id)); }
+  function dispatchLevel(dispatch) {
+    let cursor = dispatch, level = 0;
+    const seen = new Set();
+    while (cursor && !seen.has(cursor.id) && level < 100) {
+      seen.add(cursor.id);
+      level += 1;
+      cursor = cursor.parentDispatchId ? get('dispatches', cursor.parentDispatchId) : null;
+    }
+    return Math.max(1, level);
+  }
   function receiptOf(aid) { return list('receipts').find(r => r.aid === aid) || null; }
   function signoffOf(did) { return list('signoffs').find(s => s.did === did) || null; }
-  function dispatchedOf(aid) { return dispatchesOf(aid).reduce((s, d) => s + num(d.qty), 0); }
+  function dispatchedOf(aid) { return dispatchesOf(aid).filter(d => !d.parentDispatchId).reduce((s, d) => s + num(d.qty), 0); }
 
   function stockOf(mid) {
     let recvTotal = 0, usedTotal = 0;
@@ -1228,13 +1258,13 @@ window.WZ = (function () {
       const rc = receiptOf(a.id);
       if (rc) recvTotal += num(rc.recvQty);
     }
-    for (const d of list('dispatches')) if (d.mid === mid) usedTotal += num(d.qty);
+    for (const d of list('dispatches')) if (d.mid === mid && !d.parentDispatchId) usedTotal += num(d.qty);
     return { recvTotal, usedTotal, remain: recvTotal - usedTotal };
   }
 
   function burnRateOf(mid) {
     const now = Date.now(), WIN = 30 * 86400000;
-    const disp = list('dispatches').filter(d => d.mid === mid).map(d => ({ qty: num(d.qty), t: tsOf(d.at) })).filter(x => x.t > 0 && x.t <= now);
+    const disp = list('dispatches').filter(d => d.mid === mid && !d.parentDispatchId).map(d => ({ qty: num(d.qty), t: tsOf(d.at) })).filter(x => x.t > 0 && x.t <= now);
     if (!disp.length) return { rate: 0, days: 0, sample: false, activeDays: 0 };
     const recent = disp.filter(x => x.t >= now - WIN);
     const used = recent.length ? recent : disp;
@@ -1932,7 +1962,7 @@ window.WZ = (function () {
     pullStore, pushStore, pushPending, startAutoSync, stopAutoSync, shareUrl,
     flushOps, scheduleFlush, pendingOps: () => opCount(),
     scopeInfo, scopeLabel, adminKeyHint, normKey, verifyAdminKey, setShowAll, inScope, canOperateRec, teamStats,
-    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, membersForDispatchScope, dispatchParentOfRegion, dispatchParentDepartments, dispatchRegionsForParent, supervisorsForRegion,
+    purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, membersForDispatchScope, dispatchParentOfRegion, dispatchParentDepartments, dispatchRegionsForParent, canContinueDispatch, dispatchChildren, dispatchChildQty, dispatchRemainingQty, dispatchLevel, supervisorsForRegion,
     syncBundleText, syncBundleName, syncMergeText, syncCounts, getLastExportAt, markExported, recTouchTs,
     stockOf, burnRateOf, daysLeftOf, alertLevel, purchaseStatus, docStatus, pendingDocs, monthSummary,
     arrivalsOf, dispatchesOf, receiptOf, signoffOf, dispatchedOf,

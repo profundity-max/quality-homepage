@@ -423,6 +423,106 @@ test('未填写分发区域时，上级部门范围内的区域领用人可电�
   }), []);
 });
 
+test('已签收分发支持继续下发，且下级数量不能超过上级', () => {
+  const now = Date.now();
+  const root = rec('d1', {
+    mid: 'm1', parentDept: 'QC', region: '', qty: 10,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, now - 2000, '审核员甲');
+  const parentSignoff = rec('s1', { did: 'd1', signer: '领用人甲' }, now - 500, '领用人甲');
+  const child = rec('d2', {
+    parentDispatchId: 'd1', dispatchLevel: 2, mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4,
+    claimantId: 'm-sub', claimantName: '领用人乙',
+  }, now, '领用人甲');
+  const signedData = stateWith({
+    materials: { m1: rec('m1', { name: '无尘布' }) },
+    members,
+    dispatches: { d1: root, d2: child },
+    signoffs: { s1: parentSignoff },
+  }).data;
+  const childViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {}, signoffs: {} },
+    nextData: { tomb: {}, dispatches: { d2: child } },
+    fullData: signedData,
+    who: areaLead,
+  });
+  assert.deepEqual(childViolations, []);
+
+  const tooBig = rec('d3', {
+    parentDispatchId: 'd1', dispatchLevel: 2, mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 7,
+    claimantId: 'm-sub', claimantName: '领用人乙',
+  }, now + 1, '领用人甲');
+  const tooBigViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {}, signoffs: {} },
+    nextData: { tomb: {}, dispatches: { d3: tooBig } },
+    fullData: signedData,
+    who: areaLead,
+  });
+  assert.match(tooBigViolations.join('\n'), /累计下发数量不能超过上级分发数量/);
+});
+
+test('未签收的上级分发不能继续下发，非签收人也不能代为继续下发', () => {
+  const root = rec('d1', {
+    mid: 'm1', parentDept: 'QC', region: '', qty: 10,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, Date.now() - 1000, '审核员甲');
+  const child = rec('d2', {
+    parentDispatchId: 'd1', dispatchLevel: 2, mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4,
+    claimantId: 'm-sub', claimantName: '领用人乙',
+  }, Date.now(), '领用人甲');
+  const unsignedData = stateWith({ members, dispatches: { d1: root } }).data;
+  const unsignedViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d2: child } },
+    fullData: unsignedData,
+    who: reviewer,
+  });
+  assert.match(unsignedViolations.join('\n'), /上级分发尚未签收确认/);
+
+  const signoff = rec('s1', { did: 'd1', signer: '领用人甲' }, Date.now(), '领用人甲');
+  const signedData = stateWith({ members, dispatches: { d1: root }, signoffs: { s1: signoff } }).data;
+  const otherLead = { ...areaLead, name: '其他领用人', username: 'other.lead', memberId: 'm-other' };
+  const permissionViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d2: child } },
+    fullData: signedData,
+    who: otherLead,
+  });
+  assert.match(permissionViolations.join('\n'), /只有上级分发签收人或管理员可以继续下发/);
+});
+
+test('上级分发数量不能小于已继续下发数量，也不能删除已有下级的分发', () => {
+  const now = Date.now();
+  const root = rec('d1', {
+    mid: 'm1', parentDept: 'QC', region: '', qty: 10,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, now - 2000, '审核员甲');
+  const child = rec('d2', {
+    parentDispatchId: 'd1', dispatchLevel: 2, mid: 'm1', parentDept: 'QC', region: 'IPQC2', qty: 4,
+    claimantId: 'm-sub', claimantName: '领用人乙',
+  }, now - 1000, '领用人甲');
+  const data = stateWith({ members, dispatches: { d1: root, d2: child } }).data;
+  const reduced = rec('d1', {
+    mid: 'm1', parentDept: 'QC', region: '', qty: 3,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, now, '审核员甲');
+  const qtyViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: { d1: root, d2: child } },
+    nextData: { tomb: {}, dispatches: { d1: reduced } },
+    fullData: data,
+    who: reviewer,
+  });
+  assert.match(qtyViolations.join('\n'), /分发数量不能小于已继续下发的数量/);
+
+  const deleteViolations = validateMutation({
+    previousData: { tomb: {}, dispatches: { d1: root, d2: child } },
+    nextData: { tomb: { d1: now + 1 }, dispatches: { d1: root, d2: child } },
+    fullData: data,
+    who: systemAdmin,
+  });
+  assert.match(deleteViolations.join('\n'), /该分发已有下级流转记录，不能删除/);
+});
+
 test('分发数量不能超过该批次实收数量', () => {
   const data = stateWith({
     materials: { m1: rec('m1', { name: '无尘布' }) },

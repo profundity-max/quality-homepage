@@ -36,10 +36,10 @@ describe("application catalog", () => {
   it("exposes the material trace application through the portal launch route", () => {
     expect(getApplication("wuzhi-trace")).toMatchObject({
       name: "物资申领与消耗追溯",
-      version: "V1.2.38",
+      version: "V1.2.39",
       status: "available",
       summary:
-        "支持成员多区域、批量到货签收与完整上级部门/分发区域两级联动下发、批量电子签字、申领两级审批、OA/行政双模板导入与表头自动匹配、模板视图记录隔离、总览仪表盘行政用品/OA耗材请购与下发分类卡、分层下钻与导出、多级部门联动筛选（含完整上级部门归并）、对比图表和台账导出。",
+        "支持成员多区域、批量到货签收与完整上级部门/分发区域两级联动下发、多级流转下发与流程留痕、批量电子签字、申领两级审批、OA/行政双模板导入与表头自动匹配、模板视图记录隔离、总览仪表盘行政用品/OA耗材请购与下发分类卡、分层下钻与导出、多级部门联动筛选（含完整上级部门归并）、对比图表和台账导出。",
       href: "/apps/wuzhi-trace",
       runtimeHref: "/apps/wuzhi-trace/launch",
     });
