@@ -100,12 +100,17 @@ try {
   assert.match(parentOnlyRow, /QC/);
   assert.match(parentOnlyRow, /—/);
 
-  await page.locator('button[data-tab="management"]').click();
-  await page.waitForFunction(() => document.querySelector('.mgmt-kpi-grid'));
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="dept:QC"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '10');
-  assert.equal((await page.locator('[data-mgmt-kpi="consumption"] .v').textContent()).trim(), '10');
-  await page.locator('button[data-tab="dispatch"]').click();
+  const qcTotals = await page.evaluate(() => {
+    const W = window.WZ;
+    const month = W.thisMonth();
+    const filters = { start: month, end: month, departments: ['dept:QC'] };
+    const purchases = W.testHooks.mgmtFilteredPurchases(W.list('purchases'), filters);
+    const consumption = W.testHooks.mgmtFilteredConsumption(W.testHooks.dashboardConsumptionDetails(), filters);
+    const overview = W.testHooks.mgmtOverview(purchases, consumption);
+    return { purchase: overview.purchaseQty, consumption: overview.consumptionQty };
+  });
+  assert.deepEqual(qcTotals, { purchase: 10, consumption: 10 });
+  assert.equal(await page.locator('button[data-tab="management"], button[data-tab="dashboard"]').count(), 0);
   await page.waitForFunction(() => document.querySelector('[data-edit]'));
 
   await page.locator('[data-edit]').click();

@@ -69,8 +69,12 @@ try {
     return { current, previous, previous2 };
   });
 
-  await page.locator('button[data-tab="overview"]').click();
   await page.waitForFunction(() => document.querySelector('.ov-category-grid'));
+  assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'overview');
+  assert.equal(await page.locator('button[data-tab="management"], button[data-tab="dashboard"]').count(), 0);
+  assert.equal(await page.locator('#pane-management, #pane-dashboard').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '管理看板', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '仪表盘', exact: true }).count(), 0);
   const categoryValue = async (type, metric) => Number((await page.locator(`[data-ov-category="${type}"] [data-ov-category-metric="${metric}"] .v`).textContent()).trim());
   const categoryText = async type => (await page.locator(`[data-ov-category="${type}"]`).textContent()).replace(/\s+/g, ' ');
   const waitCategory = (type, metric, value) => page.waitForFunction(({ type, metric, value }) => document.querySelector(`[data-ov-category="${type}"] [data-ov-category-metric="${metric}"] .v`)?.textContent?.trim() === String(value), { type, metric, value });
@@ -143,16 +147,43 @@ try {
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('AIM · 全部用品分类 · 二期/三期下发明细'));
   assert.match((await page.locator('#modalBox').textContent()).replace(/\s+/g, ' '), /三期下发量\s*100/);
   await page.getByRole('button', { name: '返回看板' }).click();
-  await page.waitForFunction(() => document.querySelector('#ovDept')?.value === 'AIM');
-  assert.equal(await categoryValue('admin', 'purchase'), 0);
-  assert.equal(await categoryValue('admin', 'dispatch'), 0);
+  await page.waitForFunction(() => document.querySelector('.ov-category-grid'));
+  assert.equal((await page.locator('#ovDeptSummary').textContent()).trim(), '全部部门');
+  assert.equal(await categoryValue('admin', 'purchase'), 100);
+  assert.equal(await categoryValue('admin', 'dispatch'), 80);
+  assert.equal(await categoryValue('oa', 'purchase'), 250);
+  assert.equal(await categoryValue('oa', 'dispatch'), 150);
+  assert.equal(await chart('department').locator('rect[data-ov-click="dept"]').count(), 3);
+
+  await page.locator('#ovDeptPicker summary').click();
+  await page.locator('[data-ov-dept-option][value="AIM"]').check();
+  await page.locator('[data-ov-dept-option][value="OQC"]').check();
+  assert.equal((await page.locator('#ovDeptSummary').textContent()).trim(), 'AIM、OQC');
+  await page.locator('#ovDeptApply').click();
+  await waitCategory('oa', 'purchase', 200);
+  assert.equal((await page.locator('#ovDeptSummary').textContent()).trim(), 'AIM、OQC');
+  assert.equal(await categoryValue('admin', 'purchase'), 100);
+  assert.equal(await categoryValue('admin', 'dispatch'), 80);
   assert.equal(await categoryValue('oa', 'purchase'), 200);
   assert.equal(await categoryValue('oa', 'dispatch'), 100);
-  assert.match((await page.locator('.ov-phase-card').textContent()).replace(/\s+/g, ' '), /三期 100（100\.0%）/);
-  assert.equal(await chart('department').locator('rect[data-ov-click="dept"]').count(), 1);
+  const selectedDeptBars = await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => node.dataset.ovDept).sort());
+  assert.deepEqual(selectedDeptBars, ['AIM', 'OQC']);
+  const selectedPhaseDepts = await chart('phase').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => [...new Set(nodes.map(node => node.dataset.ovDept))].sort());
+  assert.deepEqual(selectedPhaseDepts, ['AIM', 'OQC']);
+  assert.match(await page.locator('.ov-phase-card').textContent(), /2 个部门：二期 \/ 三期下发构成/);
 
-  await page.locator('#ovDept').selectOption('');
+  await page.locator('#ovType').selectOption('admin');
+  await waitCategory('admin', 'purchase', 100);
+  assert.equal(await categoryValue('oa', 'purchase'), 0);
+  assert.deepEqual((await chart('department').locator('rect[data-ov-click="dept"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.ovDept, value: Number(node.dataset.ovValue) })))).filter(item => item.value > 0), [{ dept: 'OQC', value: 80 }]);
+
+  await page.locator('#ovType').selectOption('');
+  await waitCategory('oa', 'purchase', 200);
+  await page.locator('#ovDeptPicker summary').click();
+  await page.locator('#ovDeptClear').click();
+  await page.locator('#ovDeptApply').click();
   await waitCategory('oa', 'purchase', 250);
+  assert.equal((await page.locator('#ovDeptSummary').textContent()).trim(), '全部部门');
   await page.locator('#ovType').selectOption('admin');
   await waitCategory('admin', 'purchase', 100);
   assert.equal(await categoryValue('admin', 'purchase'), 100);
@@ -209,13 +240,19 @@ try {
   if (process.env.OVERVIEW_SHOT_DIR) {
     await mkdir(process.env.OVERVIEW_SHOT_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.OVERVIEW_SHOT_DIR, 'overview-dashboard.png'), fullPage: true });
+    await page.locator('#ovDeptPicker summary').click();
+    await page.screenshot({ path: join(process.env.OVERVIEW_SHOT_DIR, 'overview-department-multiselect.png'), fullPage: true });
+    await page.locator('#ovDeptPicker summary').click();
   }
-  await page.locator('button[data-tab="management"]').click();
-  await page.waitForFunction(() => document.querySelector('.mgmt-kpi-grid'));
-  await page.locator('button[data-tab="dashboard"]').click();
-  await page.waitForFunction(() => document.querySelector('.dash-overview-card'));
+  for (const legacy of ['management', 'dashboard']) {
+    await page.goto(`${origin}/index.html?legacy=${legacy}#tab=${legacy}`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('#pane-overview.act .ov-category-grid'));
+    assert.equal(new URL(page.url()).hash, '#tab=overview');
+    assert.equal(await page.locator('button[data-tab="management"], button[data-tab="dashboard"]').count(), 0);
+    assert.equal(await page.locator('#pane-management, #pane-dashboard').count(), 0);
+  }
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 总览仪表盘：已移除顶部三张总量卡，行政用品/OA耗材分类卡、品类对比、部门下发、二期三期堆叠、月度趋势、四级下钻、导出和筛选联动正常');
+  console.log('PASS 总览仪表盘：部门多选联动正常，旧管理看板/仪表盘页签已移除且旧地址回退到总览仪表盘');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

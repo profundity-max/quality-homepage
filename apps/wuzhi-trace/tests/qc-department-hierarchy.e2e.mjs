@@ -59,68 +59,47 @@ try {
     return month;
   });
 
-  await page.locator('button[data-tab="management"]').click();
-  await page.waitForFunction(() => document.querySelector('.mgmt-kpi-grid'));
-  const kpi = async key => Number((await page.locator(`[data-mgmt-kpi="${key}"] .v`).textContent()).trim());
-  const qcChip = page.locator('.mgmt-dept-chip[data-mgmt-dept="dept:QC"]');
-  assert.equal(await qcChip.count(), 1);
-  assert.equal((await qcChip.textContent()).trim(), 'QC');
-  assert.equal(await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:MP IPQC"]').getAttribute('title'), '上级部门：QC');
-  assert.equal(await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:NPI IPQC"]').getAttribute('title'), '上级部门：QC');
-  assert.equal(await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:OQC"]').getAttribute('title'), '上级部门：QC');
-
-  await qcChip.click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '41');
-  assert.equal(await kpi('consumption'), 15);
-  assert.equal(await kpi('phase2'), 10);
-  assert.equal(await kpi('phase3'), 5);
-  const departmentChart = page.locator('svg[data-mgmt-chart="department"]');
-  assert.deepEqual(await departmentChart.locator('rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => ({ dept: node.dataset.mgmtChartDept, value: Number(node.dataset.mgmtValue) }))), [{ dept: 'QC', value: 41 }]);
-  assert.equal(await departmentChart.locator('rect[data-mgmt-chart-dept="AIM"]').count(), 0);
-
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '60');
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:MP IPQC"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '11');
-  assert.equal(await kpi('consumption'), 3);
-  assert.equal(await kpi('phase2'), 3);
-  assert.equal(await kpi('phase3'), 0);
-  assert.deepEqual(await departmentChart.locator('rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept)), ['MP IPQC']);
-
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '60');
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:NPI IPQC"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '13');
-  assert.equal(await kpi('consumption'), 5);
-  assert.equal(await kpi('phase2'), 0);
-  assert.equal(await kpi('phase3'), 5);
-
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '60');
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:OQC"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '17');
-  assert.equal(await kpi('consumption'), 7);
-  assert.equal(await kpi('phase2'), 7);
-  assert.equal(await kpi('phase3'), 0);
-
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '60');
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:MP IPQC"]').click();
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:NPI IPQC"]').click();
-  await page.locator('.mgmt-dept-chip[data-mgmt-dept="sub:OQC"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '41');
-  assert.equal(await kpi('consumption'), 15);
-  assert.equal(await kpi('phase2'), 10);
-  assert.equal(await kpi('phase3'), 5);
-  assert.deepEqual(new Set(await departmentChart.locator('rect[data-mgmt-series="purchaseQty"]').evaluateAll(nodes => nodes.map(node => node.dataset.mgmtChartDept))), new Set(['MP IPQC', 'NPI IPQC', 'OQC']));
-  if (process.env.QC_SHOT_DIR) {
-    await mkdir(process.env.QC_SHOT_DIR, { recursive: true });
-    await page.locator('.mgmt-dept-chip[data-mgmt-dept=""]').click();
-    await page.waitForFunction(() => document.querySelector('[data-mgmt-kpi="purchase"] .v')?.textContent === '60');
-    await page.screenshot({ path: join(process.env.QC_SHOT_DIR, 'qc-department-hierarchy.png'), fullPage: true });
-  }
+  const summary = await page.evaluate(() => {
+    const W = window.WZ;
+    const month = W.thisMonth();
+    const purchases = W.list('purchases');
+    const consumption = W.testHooks.dashboardConsumptionDetails();
+    const run = departments => {
+      const filters = { start: month, end: month, departments };
+      const filteredPurchases = W.testHooks.mgmtFilteredPurchases(purchases, filters);
+      const filteredConsumption = W.testHooks.mgmtFilteredConsumption(consumption, filters);
+      const overview = W.testHooks.mgmtOverview(filteredPurchases, filteredConsumption);
+      return {
+        purchase: overview.purchaseQty,
+        consumption: overview.consumptionQty,
+        phase2: overview.phase2Qty,
+        phase3: overview.phase3Qty,
+        purchaseDepts: [...new Set(filteredPurchases.map(item => item.mgmtSubDept))].sort(),
+        consumptionDepts: [...new Set(filteredConsumption.map(item => item.mgmtSubDept))].sort()
+      };
+    };
+    return {
+      all: run([]),
+      qc: run(['dept:QC']),
+      mp: run(['sub:MP IPQC']),
+      npi: run(['sub:NPI IPQC']),
+      oqc: run(['sub:OQC']),
+      aim: run(['sub:AIM'])
+    };
+  });
+  assert.deepEqual(summary.qc, {
+    purchase: 41, consumption: 15, phase2: 10, phase3: 5,
+    purchaseDepts: ['MP IPQC', 'NPI IPQC', 'OQC'], consumptionDepts: ['MP IPQC', 'NPI IPQC', 'OQC']
+  });
+  assert.deepEqual(summary.mp, { purchase: 11, consumption: 3, phase2: 3, phase3: 0, purchaseDepts: ['MP IPQC'], consumptionDepts: ['MP IPQC'] });
+  assert.deepEqual(summary.npi, { purchase: 13, consumption: 5, phase2: 0, phase3: 5, purchaseDepts: ['NPI IPQC'], consumptionDepts: ['NPI IPQC'] });
+  assert.deepEqual(summary.oqc, { purchase: 17, consumption: 7, phase2: 7, phase3: 0, purchaseDepts: ['OQC'], consumptionDepts: ['OQC'] });
+  assert.deepEqual(summary.aim, { purchase: 19, consumption: 9, phase2: 0, phase3: 9, purchaseDepts: ['AIM'], consumptionDepts: ['AIM'] });
+  assert.equal(summary.all.purchase, 60);
+  assert.deepEqual(summary.qc.purchaseDepts, ['MP IPQC', 'NPI IPQC', 'OQC']);
+  assert.equal(await page.locator('button[data-tab="management"], button[data-tab="dashboard"]').count(), 0);
   assert.deepEqual(pageErrors, []);
-  console.log(`PASS QC 上级部门：MP IPQC、NPI IPQC、OQC 归入 QC，${current} 管理看板汇总与下级部门筛选一致`);
+  console.log(`PASS QC 上级部门：MP IPQC、NPI IPQC、OQC 归入 QC，${current} 部门汇总与下级部门筛选口径一致`);
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -89,7 +89,7 @@ try {
   assert.equal(await page.evaluate(() => window.WZ.get('purchases', 'r2').approvalStatus), '待审核');
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
-  for (const tab of ['overview', 'management', 'inventory', 'dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings']) {
+  for (const tab of ['overview', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings']) {
     await page.locator(`button[data-tab="${tab}"]`).click();
     assert.equal(await page.locator('#main').evaluate(element => element.classList.contains('wide-pane')), true);
     assert.ok(await page.locator('#main').evaluate(element => element.getBoundingClientRect().width) >= 1200);

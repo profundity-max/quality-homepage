@@ -1,10 +1,10 @@
-/* 物资申领与消耗追溯 V1.2.40 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.41 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', ovStart: '', ovEnd: '', ovType: '', ovDept: '', buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
-  let curTab = 'dashboard';
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  let curTab = 'overview';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
     return Object.entries(sheets || {}).filter(([name]) => !(meta && meta.sheets && meta.sheets[name] && meta.sheets[name].hidden));
@@ -92,13 +92,15 @@
   }
 
   /* ---------------- 页签切换 ---------------- */
+  const VISIBLE_TABS = ['overview', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
   function switchTab(t) {
-    curTab = t;
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.tab === t));
-    document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('act', p.id === 'pane-' + t));
+    const target = VISIBLE_TABS.includes(t) ? t : 'overview';
+    curTab = target;
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.tab === target));
+    document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('act', p.id === 'pane-' + target));
     const main = $('#main');
     if (main) main.classList.add('wide-pane');
-    try { history.replaceState(null, '', '#tab=' + t); } catch (e) { }
+    try { history.replaceState(null, '', '#tab=' + target); } catch (e) { }
     W.renderAll();
   }
 
@@ -864,7 +866,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.40 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.41 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1984,23 +1986,30 @@
     });
   }
 
+  function ovDeptList(value) {
+    if (Array.isArray(value)) return [...new Set(value.map(item => String(item == null ? '' : item).trim()).filter(Boolean))];
+    const single = String(value == null ? '' : value).trim();
+    return single ? [single] : [];
+  }
+
   function ovFilters() {
     let start = FILTER.ovStart || W.thisMonth();
     let end = FILTER.ovEnd || start;
     if (end < start) [start, end] = [end, start];
-    return { start, end, type: FILTER.ovType || '', dept: FILTER.ovDept || '' };
+    return { start, end, type: FILTER.ovType || '', depts: ovDeptList(FILTER.ovDepts) };
   }
 
   function ovMatches(item, filters, monthKey) {
     const month = item[monthKey || 'ovMonth'];
     if (!month || month < filters.start || month > filters.end) return false;
     if (filters.type && item.ovType !== filters.type) return false;
-    if (filters.dept && item.ovDept !== filters.dept) return false;
+    const depts = ovDeptList(filters.depts !== undefined ? filters.depts : filters.dept);
+    if (depts.length && !depts.includes(item.ovDept)) return false;
     return true;
   }
 
   function ovSnapshot(filters) {
-    const active = { start: filters.start, end: filters.end, type: filters.type || '', dept: filters.dept || '' };
+    const active = { start: filters.start, end: filters.end, type: filters.type || '', depts: ovDeptList(filters.depts !== undefined ? filters.depts : filters.dept) };
     const allPurchases = ovAllPurchases();
     const allDispatches = ovAllDispatches();
     const purchases = allPurchases.filter(item => ovMatches(item, active, 'ovMonth'));
@@ -2073,7 +2082,8 @@
       else if (item.ovPhase === '三期') row.phase3Qty += item.ovQty;
       else row.otherQty += item.ovQty;
     });
-    if (opts.department) return [rows.get(opts.department) || { label: opts.department, purchaseQty: 0, purchaseCount: 0, consumptionQty: 0, consumptionCount: 0, dispatchQty: 0, dispatchCount: 0, phase2Qty: 0, phase3Qty: 0, otherQty: 0 }];
+    const selectedNames = ovDeptList(opts.departments !== undefined ? opts.departments : opts.department);
+    if (selectedNames.length) return selectedNames.map(name => rows.get(name) || { label: name, purchaseQty: 0, purchaseCount: 0, consumptionQty: 0, consumptionCount: 0, dispatchQty: 0, dispatchCount: 0, phase2Qty: 0, phase3Qty: 0, otherQty: 0 });
     let list = [...rows.values()];
     if (opts.onlyNonZero) list = list.filter(row => row.purchaseQty > 0 || row.consumptionQty > 0 || row.dispatchQty > 0);
     if (opts.withDispatchOnly) list = list.filter(row => OV_DEPARTMENTS.includes(row.label) || row.dispatchQty > 0);
@@ -2240,11 +2250,12 @@
   }
 
   function ovExportSummaryRows(filters, summary) {
+    const depts = ovDeptList(filters.depts !== undefined ? filters.depts : filters.dept);
     return [
       ['物资申领消耗总览仪表盘'],
       ['开始月份', filters.start], ['结束月份', filters.end],
       ['用品分类', filters.type ? ovTypeLabel(filters.type) : '全部用品分类'],
-      ['部门', filters.dept || '全部部门'],
+      ['部门', depts.length ? depts.join('、') : '全部部门'],
       [],
       ['指标', '总量', '行政用品', 'OA耗材', '笔数'],
       ['总请购量', summary.purchase.total, summary.purchase.admin, summary.purchase.oa, summary.purchase.count],
@@ -2261,7 +2272,8 @@
     const filters = ovFilters();
     const snapshot = ovSnapshot(filters);
     const summary = ovSummary(snapshot);
-    const deptRows = ovDepartmentRows(snapshot).sort((a, b) => b.dispatchQty - a.dispatchQty || b.purchaseQty - a.purchaseQty || a.label.localeCompare(b.label, 'zh-CN'));
+    const selectedDepts = ovDeptList(filters.depts);
+    const deptRows = ovDepartmentRows(snapshot, selectedDepts.length ? { departments: selectedDepts } : {}).sort((a, b) => b.dispatchQty - a.dispatchQty || b.purchaseQty - a.purchaseQty || a.label.localeCompare(b.label, 'zh-CN'));
     const summaryRows = ovExportSummaryRows(filters, summary);
     const deptExportRows = [
       ['部门', '请购量', '消耗量', '下发量', '二期下发量', '三期下发量', '请购笔数', '下发笔数'],
@@ -2302,7 +2314,7 @@
     </div>`;
     const exportButton = rows.length ? '<button type="button" class="btn" id="ovTypeExport">导出部门明细</button>' : '';
     openModal(modalShell(`🔎 ${W.esc(typeLabel)} · 部门明细（${W.esc(rangeText)}）`, `
-      <p class="muted">点击部门行或“查看明细”继续下钻到该部门二期/三期单项物资下发明细；当前筛选部门：${W.esc(filters.dept || '全部部门')}。</p>
+      <p class="muted">点击部门行或“查看明细”继续下钻到该部门二期/三期单项物资下发明细；当前筛选部门：${W.esc(ovDeptList(filters.depts).join('、') || '全部部门')}。</p>
       ${tiles}
       <div class="twrap" style="max-height:500px"><table><thead><tr><th>部门</th><th>请购量</th><th>消耗量</th><th>下发量</th><th>请购笔数</th><th>下发笔数</th><th>操作</th></tr></thead><tbody>${bodyRows || '<tr><td colspan="7" class="empty">所选条件下暂无该用品分类明细</td></tr>'}</tbody></table></div>
     `, `<button class="btn" onclick="closeModal()">返回看板</button>${exportButton}`), '1080px');
@@ -2330,7 +2342,7 @@
   function openOverviewDepartmentDrill(dept, typeKey) {
     const filters = ovFilters();
     const effectiveType = typeKey !== undefined && typeKey !== null ? typeKey : filters.type;
-    const snapshot = ovSnapshot({ ...filters, type: effectiveType, dept: '' });
+    const snapshot = ovSnapshot({ ...filters, type: effectiveType, depts: [] });
     const filteredDispatches = snapshot.dispatches.filter(item => item.ovDept === dept);
     const phase = ovPhaseTotals(filteredDispatches);
     const rows = ovMaterialRows(filteredDispatches);
@@ -2397,19 +2409,28 @@
     if (!FILTER.ovStart) FILTER.ovStart = W.thisMonth();
     if (!FILTER.ovEnd) FILTER.ovEnd = FILTER.ovStart;
     if (FILTER.ovEnd < FILTER.ovStart) FILTER.ovEnd = FILTER.ovStart;
+    FILTER.ovDepts = ovDeptList(FILTER.ovDepts);
     const currentMonth = W.thisMonth();
     const filters = ovFilters();
     const snapshot = ovSnapshot(filters);
     const summary = ovSummary(snapshot);
     const typeRows = ovTypeRows(snapshot, filters.type);
     const allDepartments = ovAllDepartmentNames(snapshot.allDispatches, snapshot.allPurchases);
-    const deptRows = ovDepartmentRows(snapshot, { department: filters.dept || '' }).filter(row => filters.dept || OV_DEPARTMENTS.includes(row.label) || row.dispatchQty > 0);
-    const chartDeptRows = filters.dept ? deptRows : deptRows.filter(row => row.dispatchQty > 0);
+    const selectedDepts = new Set(filters.depts);
+    const selectedDeptNames = allDepartments.filter(name => selectedDepts.has(name));
+    const deptRows = ovDepartmentRows(snapshot, selectedDeptNames.length ? { departments: selectedDeptNames } : {})
+      .filter(row => selectedDeptNames.length || OV_DEPARTMENTS.includes(row.label) || row.dispatchQty > 0);
+    const chartDeptRows = selectedDeptNames.length ? deptRows : deptRows.filter(row => row.dispatchQty > 0);
     const trendPoints = ovTrendPoints(snapshot.dispatches, filters.start, filters.end);
     const periodLabel = ovPeriodLabel(filters, currentMonth);
     const rangeText = ovRangeText(filters);
+    const deptSummaryLabel = names => names.length === 0 || names.length === allDepartments.length
+      ? '全部部门'
+      : names.length <= 2
+        ? names.join('、')
+        : `已选 ${names.length} 个部门`;
     const typeOptions = `<option value="">全部用品分类</option>${OV_PURCHASE_TYPES.map(type => `<option value="${type.key}" ${filters.type === type.key ? 'selected' : ''}>${type.label}</option>`).join('')}`;
-    const deptOptions = `<option value="">全部部门</option>${allDepartments.map(name => `<option value="${W.esc(name)}" ${filters.dept === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')}`;
+    const deptOptions = allDepartments.map(name => `<label class="ov-multi-option"><input type="checkbox" data-ov-dept-option value="${W.esc(name)}" ${selectedDepts.has(name) ? 'checked' : ''}><span>${W.esc(name)}</span></label>`).join('');
     const activeRange = kind => {
       const [start, end] = ovQuickRange(kind, currentMonth);
       return filters.start === start && filters.end === end;
@@ -2435,8 +2456,17 @@
     }).join('');
     const typeChart = ovTypeComparisonChart(typeRows);
     const deptChart = ovDepartmentBarChart(chartDeptRows);
-    const phaseChart = ovPhaseStackedChart(deptRows, filters.dept);
+    const phaseChart = ovPhaseStackedChart(deptRows, selectedDeptNames.length === 1 ? selectedDeptNames[0] : '');
     const trendChart = ovTrendChart(trendPoints);
+    const deptChartHint = selectedDeptNames.length
+      ? `已选 ${selectedDeptNames.length} 个部门 · 点击部门查看二期/三期明细`
+      : '仅显示有下发数据的部门 · 点击查看二期/三期明细';
+    const phaseTitle = selectedDeptNames.length === 1
+      ? `${W.esc(selectedDeptNames[0])}：二期 / 三期下发构成`
+      : selectedDeptNames.length > 1
+        ? `${selectedDeptNames.length} 个部门：二期 / 三期下发构成`
+        : '各部门二期 / 三期下发构成';
+    const phaseHint = selectedDeptNames.length === 1 ? '显示占比与数量' : selectedDeptNames.length > 1 ? '按所选部门对比占比与数量' : '点击部门查看占比与数量';
     pane.innerHTML = `
       <div class="card mgmt-filter-card ov-filter-card">
         <div class="mgmt-filter-head">
@@ -2447,16 +2477,27 @@
           <label>开始月份<input type="month" id="ovStart" value="${W.esc(filters.start)}"></label>
           <label>结束月份<input type="month" id="ovEnd" value="${W.esc(filters.end)}"></label>
           <label>用品分类<select id="ovType">${typeOptions}</select></label>
-          <label>部门<select id="ovDept">${deptOptions}</select></label>
+          <div class="mgmt-dept-group ov-dept-filter">
+            <span class="mgmt-filter-label">部门（可多选）</span>
+            <details class="ov-multi-select" id="ovDeptPicker">
+              <summary aria-label="选择部门"><span class="ov-multi-value" id="ovDeptSummary">${W.esc(deptSummaryLabel(selectedDeptNames))}</span><span class="ov-multi-arrow">▾</span></summary>
+              <div class="ov-multi-popover">
+                <p class="ov-multi-hint">勾选多个部门后点击「应用」；不勾选表示全部部门。</p>
+                <div class="ov-multi-actions"><button type="button" class="btn sm" id="ovDeptAll">全选</button><button type="button" class="btn sm" id="ovDeptClear">清空</button></div>
+                <div class="ov-multi-options">${deptOptions}</div>
+                <div class="ov-multi-footer"><button type="button" class="btn sm" id="ovDeptCancel">取消</button><button type="button" class="btn pri sm" id="ovDeptApply">应用</button></div>
+              </div>
+            </details>
+          </div>
           <div class="ov-quick-ranges"><span class="mgmt-filter-label">快捷时间</span>${rangeButtons}</div>
         </div>
       </div>
       <div class="ov-category-grid">${categoryCards}</div>
       <div class="ov-chart-grid">
         <div class="card mgmt-chart-card"><h3>行政用品 vs OA耗材：请购量与消耗量对比 <span class="sp muted">点击柱体查看部门明细</span></h3>${typeChart}</div>
-        <div class="card mgmt-chart-card"><h3>各部门下发数量 <span class="sp muted">${filters.dept ? '点击部门查看二期/三期明细' : '仅显示有下发数据的部门 · 点击查看二期/三期明细'}</span></h3>${deptChart}</div>
+        <div class="card mgmt-chart-card"><h3>各部门下发数量 <span class="sp muted">${W.esc(deptChartHint)}</span></h3>${deptChart}</div>
       </div>
-      <div class="card mgmt-chart-card ov-phase-card"><h3>${filters.dept ? `${W.esc(filters.dept)}：二期 / 三期下发构成` : '各部门二期 / 三期下发构成'} <span class="sp muted">${filters.dept ? '显示占比与数量' : '点击部门查看占比与数量'}</span></h3>${phaseChart}</div>
+      <div class="card mgmt-chart-card ov-phase-card"><h3>${phaseTitle} <span class="sp muted">${phaseHint}</span></h3>${phaseChart}</div>
       <div class="card mgmt-chart-card mgmt-trend-card"><h3>月度下发趋势 <span class="sp muted">${W.esc(rangeText)}</span></h3>${trendChart}</div>`;
     const applyFilters = () => {
       let start = $('#ovStart').value || W.thisMonth();
@@ -2465,13 +2506,32 @@
       FILTER.ovStart = start;
       FILTER.ovEnd = end;
       FILTER.ovType = $('#ovType').value;
-      FILTER.ovDept = $('#ovDept').value;
       W.renderAll();
     };
     $('#ovStart').onchange = applyFilters;
     $('#ovEnd').onchange = applyFilters;
     $('#ovType').onchange = applyFilters;
-    $('#ovDept').onchange = applyFilters;
+    const deptChecks = [...pane.querySelectorAll('[data-ov-dept-option]')];
+    const checkedDeptNames = () => deptChecks.filter(input => input.checked).map(input => input.value);
+    const refreshDeptSummary = () => {
+      const names = checkedDeptNames();
+      $('#ovDeptSummary').textContent = names.length === allDepartments.length ? '全部部门' : deptSummaryLabel(names);
+    };
+    deptChecks.forEach(input => input.onchange = refreshDeptSummary);
+    $('#ovDeptAll').onclick = () => {
+      deptChecks.forEach(input => { input.checked = true; });
+      refreshDeptSummary();
+    };
+    $('#ovDeptClear').onclick = () => {
+      deptChecks.forEach(input => { input.checked = false; });
+      refreshDeptSummary();
+    };
+    $('#ovDeptCancel').onclick = () => { $('#ovDeptPicker').open = false; };
+    $('#ovDeptApply').onclick = () => {
+      const names = checkedDeptNames();
+      FILTER.ovDepts = names;
+      W.renderAll();
+    };
     pane.querySelectorAll('[data-ov-range]').forEach(button => button.onclick = () => {
       const [start, end] = ovQuickRange(button.dataset.ovRange, W.thisMonth());
       FILTER.ovStart = start;
@@ -2481,12 +2541,7 @@
     $('#ovExport').onclick = exportOverviewDashboard;
     pane.querySelectorAll('[data-ov-click="type"]').forEach(node => node.onclick = () => openOverviewTypeDrill(node.dataset.ovType));
     pane.querySelectorAll('[data-ov-category-drill]').forEach(button => button.onclick = () => openOverviewTypeDrill(button.dataset.ovCategoryDrill));
-    pane.querySelectorAll('[data-ov-click="dept"]').forEach(node => node.onclick = () => {
-      const dept = node.dataset.ovDept;
-      FILTER.ovDept = dept;
-      W.renderAll();
-      openOverviewDepartmentDrill(dept, null);
-    });
+    pane.querySelectorAll('[data-ov-click="dept"]').forEach(node => node.onclick = () => openOverviewDepartmentDrill(node.dataset.ovDept, null));
     bindManagementChartTips(pane);
   }
 
@@ -4616,7 +4671,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.40服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.41服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -5457,7 +5512,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, invAllRows, invFilterRows, invSnapshot, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, mgmtFilteredPurchases, mgmtFilteredConsumption, invAllRows, invFilterRows, invSnapshot, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -5471,9 +5526,7 @@
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
         case 'overview': renderOverviewDashboard(); break;
-        case 'management': renderManagementDashboard(); break;
         case 'inventory': renderInventoryDashboard(); break;
-        case 'dashboard': renderDashboard(); break;
         case 'materials': renderMaterials(); break;
         case 'purchases': renderPurchases(); break;
         case 'arrivals': renderArrivals(); break;
@@ -5508,6 +5561,8 @@
     mgmtDepartmentRows,
     mgmtTrendPoints,
     mgmtMaterialRows,
+    mgmtFilteredPurchases,
+    mgmtFilteredConsumption,
     invAllRows,
     invFilterRows,
     invSnapshot,
@@ -5517,5 +5572,5 @@
     ovDepartmentRows,
     ovTrendPoints
   });
-  switchTab(['overview', 'management', 'inventory', 'dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
+  switchTab(VISIBLE_TABS.includes(initial) ? initial : 'overview');
 })();
