@@ -1,9 +1,9 @@
-/* 物资申领与消耗追溯 V1.2.39 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.40 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', ovStart: '', ovEnd: '', ovType: '', ovDept: '', buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', ovStart: '', ovEnd: '', ovType: '', ovDept: '', buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'dashboard';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -864,7 +864,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.39 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.40 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1489,6 +1489,444 @@
     pane.querySelectorAll('[data-mgmt-detail]').forEach(button => button.onclick = () => {
       FILTER.mgmtDetailMode = button.dataset.mgmtDetail;
       W.renderAll();
+    });
+    bindManagementChartTips(pane);
+  }
+
+  /* ================= 库存仪表盘 ================= */
+  const INV_DEPT_ORDER = ['QC', 'Rel Lab', 'Metrology Lab', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室', '品质部', '品质管理部', '未填写部门'];
+  const INV_REGION_ORDER = ['MP IPQC', 'NPI IPQC', 'OQC', '量测室', '实验室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室', 'QC', '未分配区域'];
+  const INV_PHASES = [
+    { key: 'phase2Qty', label: '二期', color: '#0ea5e9' },
+    { key: 'phase3Qty', label: '三期', color: '#10b981' },
+    { key: 'otherQty', label: '其他期别', color: '#94a3b8' }
+  ];
+  const INV_DETAIL_HEADERS = ['签收日期', '申领日期', '签收单号', '申领单号', '物料编码', '物料名称', '规格型号', '单位', '物品分类', '部门', '区域', '期别', '项目', '项目阶段', '实收数量', '初始下发数量', '待下发数量', '现有库存数量', '签收人', '安全库存'];
+  const INV_MODAL_HEADERS = ['签收日期', '物料编码', '物料名称', '规格型号', '单位', '部门', '区域', '期别', '实收数量', '初始下发', '待下发数量', '现有库存', '签收人'];
+
+  function invShortName(value, maxLength) {
+    const text = String(value == null ? '' : value);
+    const limit = maxLength || 16;
+    return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  }
+
+  function invNormalizePhase(purchase) {
+    const phase = purchase ? dashPhaseOf(purchase) : '';
+    return phase === '二期' || phase === '三期' ? phase : '其他期别';
+  }
+
+  function invAllRows() {
+    const purchases = new Map(W.list('purchases').map(purchase => [purchase.id, purchase]));
+    const arrivals = new Map(W.list('arrivals').map(arrival => [arrival.id, arrival]));
+    return W.list('receipts').map(receipt => {
+      const arrival = arrivals.get(receipt.aid) || null;
+      const purchase = arrival && arrival.pid ? purchases.get(arrival.pid) || null : null;
+      const materialId = receipt.mid || (arrival && arrival.mid) || (purchase && purchase.mid) || '';
+      const material = materialId ? W.get('materials', materialId) : null;
+      const rawSubDept = purchase ? mgmtPurchaseSubDept(purchase) : '';
+      const region = rawSubDept && rawSubDept !== '未分配下级部门' ? rawSubDept : '未分配区域';
+      const department = purchase
+        ? mgmtResolvedTopDept(rawSubDept || region, purchase.dept || '未填写部门')
+        : '未填写部门';
+      const receivedQty = W.num(receipt.recvQty);
+      const dispatchedQty = arrival ? W.dispatchedOf(arrival.id) : 0;
+      const stockQty = Math.max(0, receivedQty - dispatchedQty);
+      return {
+        id: receipt.id,
+        receiptId: receipt.id,
+        arrivalId: receipt.aid || '',
+        purchaseId: purchase ? purchase.id : '',
+        materialId: materialId,
+        materialCode: material ? material.code || '' : '',
+        materialName: material ? material.name : '（已删物料）',
+        materialSpec: material ? material.spec || '' : '',
+        unit: material ? material.unit || '' : '',
+        category: material ? material.category || '' : '',
+        safe: material ? W.num(material.safe) : 0,
+        department,
+        region,
+        phase: invNormalizePhase(purchase),
+        receivedQty,
+        dispatchedQty,
+        pendingQty: stockQty,
+        stockQty,
+        recvBy: receipt.recvBy || '',
+        recvAt: receipt.recvAt || (arrival && arrival.arrDate) || '',
+        purchaseDate: purchase ? purchase.date || '' : '',
+        project: purchase ? purchase.project || '' : '',
+        projectStage: purchase ? purchase.projectStage || '' : '',
+        requestUnit: purchase ? purchase.oaRequestUnit || '' : ''
+      };
+    }).filter(row => row.receivedQty > 0);
+  }
+
+  function invFilters() {
+    return {
+      depts: Array.isArray(FILTER.invDepts) ? FILTER.invDepts.slice() : [],
+      regions: Array.isArray(FILTER.invRegions) ? FILTER.invRegions.slice() : [],
+      phase: FILTER.invPhase || ''
+    };
+  }
+
+  function invFilterRows(rows, filters) {
+    const depts = new Set((filters && filters.depts) || []);
+    const regions = new Set((filters && filters.regions) || []);
+    const phase = filters && filters.phase ? filters.phase : '';
+    return rows.filter(row => {
+      if (depts.size && !depts.has(row.department)) return false;
+      if (regions.size && !regions.has(row.region)) return false;
+      if (phase && row.phase !== phase) return false;
+      return true;
+    });
+  }
+
+  function invOrderedNames(names, order) {
+    const present = new Set(names);
+    const ordered = order.filter(name => present.has(name));
+    const extras = names.filter(name => !order.includes(name)).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    return ordered.concat(extras);
+  }
+
+  function invSnapshot(rows) {
+    const pendingRows = rows.filter(row => row.pendingQty > 0);
+    const stockRows = rows.filter(row => row.stockQty > 0);
+    const materialMap = new Map();
+    const departmentMap = new Map();
+    const regionMap = new Map();
+    const phaseMap = new Map(INV_PHASES.map(item => [item.label, { label: item.label, color: item.color, pendingBatches: 0, pendingQty: 0, stockQty: 0 }]));
+
+    rows.forEach(row => {
+      const materialKey = row.materialId || row.materialName;
+      if (!materialMap.has(materialKey)) {
+        materialMap.set(materialKey, {
+          key: materialKey, materialId: row.materialId, materialCode: row.materialCode, materialName: row.materialName,
+          materialSpec: row.materialSpec, unit: row.unit, category: row.category, safe: row.safe,
+          receivedQty: 0, dispatchedQty: 0, pendingQty: 0, stockQty: 0, pendingBatches: 0, latestRecvAt: ''
+        });
+      }
+      const material = materialMap.get(materialKey);
+      material.receivedQty += row.receivedQty;
+      material.dispatchedQty += row.dispatchedQty;
+      material.pendingQty += row.pendingQty;
+      material.stockQty += row.stockQty;
+      if (row.pendingQty > 0) material.pendingBatches += 1;
+      if (String(row.recvAt || '') > material.latestRecvAt) material.latestRecvAt = String(row.recvAt || '');
+
+      if (!departmentMap.has(row.department)) {
+        departmentMap.set(row.department, {
+          label: row.department, pendingBatches: 0, pendingQty: 0, stockQty: 0, receivedQty: 0, dispatchedQty: 0,
+          phase2Qty: 0, phase3Qty: 0, otherQty: 0, materialKeys: new Set()
+        });
+      }
+      const department = departmentMap.get(row.department);
+      department.pendingQty += row.pendingQty;
+      department.stockQty += row.stockQty;
+      department.receivedQty += row.receivedQty;
+      department.dispatchedQty += row.dispatchedQty;
+      if (row.pendingQty > 0) department.pendingBatches += 1;
+      if (row.stockQty > 0) department.materialKeys.add(materialKey);
+      if (row.phase === '二期') department.phase2Qty += row.stockQty;
+      else if (row.phase === '三期') department.phase3Qty += row.stockQty;
+      else department.otherQty += row.stockQty;
+
+      if (!regionMap.has(row.region)) {
+        regionMap.set(row.region, {
+          label: row.region, pendingBatches: 0, pendingQty: 0, stockQty: 0, receivedQty: 0, dispatchedQty: 0, materialKeys: new Set()
+        });
+      }
+      const region = regionMap.get(row.region);
+      region.pendingQty += row.pendingQty;
+      region.stockQty += row.stockQty;
+      region.receivedQty += row.receivedQty;
+      region.dispatchedQty += row.dispatchedQty;
+      if (row.pendingQty > 0) region.pendingBatches += 1;
+      if (row.stockQty > 0) region.materialKeys.add(materialKey);
+
+      const phase = phaseMap.get(row.phase) || phaseMap.get('其他期别');
+      phase.pendingQty += row.pendingQty;
+      phase.stockQty += row.stockQty;
+      if (row.pendingQty > 0) phase.pendingBatches += 1;
+    });
+
+    const materials = [...materialMap.values()]
+      .filter(item => item.stockQty > 0)
+      .sort((a, b) => b.stockQty - a.stockQty || a.materialName.localeCompare(b.materialName, 'zh-CN'));
+    const departments = [...departmentMap.values()]
+      .map(item => ({ ...item, materialCount: item.materialKeys.size }))
+      .filter(item => item.stockQty > 0 || item.pendingQty > 0)
+      .sort((a, b) => b.stockQty - a.stockQty || a.label.localeCompare(b.label, 'zh-CN'));
+    const regions = [...regionMap.values()]
+      .map(item => ({ ...item, materialCount: item.materialKeys.size }))
+      .filter(item => item.stockQty > 0 || item.pendingQty > 0)
+      .sort((a, b) => b.pendingQty - a.pendingQty || a.label.localeCompare(b.label, 'zh-CN'));
+    return {
+      rows,
+      pendingRows,
+      stockRows,
+      materials,
+      departments,
+      regions,
+      phases: [...phaseMap.values()],
+      kpi: {
+        pendingBatches: pendingRows.length,
+        pendingQty: pendingRows.reduce((sum, row) => sum + row.pendingQty, 0),
+        stockQty: stockRows.reduce((sum, row) => sum + row.stockQty, 0),
+        materialCount: materials.length
+      }
+    };
+  }
+
+  function invRegionBarChart(regions) {
+    const data = regions.filter(row => row.pendingQty > 0).sort((a, b) => b.pendingQty - a.pendingQty || a.label.localeCompare(b.label, 'zh-CN'));
+    if (!data.length) return mgmtChartEmpty('当前筛选条件下暂无待下发数据');
+    const width = Math.max(780, data.length * 120 + 100), height = 330, left = 64, right = 24, top = 30, bottom = 52;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const scale = mgmtAxisScale(Math.max(1, ...data.map(row => row.pendingQty)));
+    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
+    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
+    const groupW = plotW / data.length;
+    const barW = Math.min(50, Math.max(16, groupW * 0.48));
+    const bars = data.map((row, index) => {
+      const centerX = left + groupW * (index + 0.5), x = centerX - barW / 2, y = yAt(row.pendingQty), barHeight = Math.max(0, yAt(0) - y);
+      const tip = `${row.label} · 待下发数量：${W.fmtQty(row.pendingQty)}（${row.pendingBatches} 笔待下发）`;
+      return `<rect class="mgmt-bar ov-clickable" data-inv-chart="region" data-inv-click="region" data-inv-region="${W.esc(row.label)}" data-inv-value="${row.pendingQty}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="4" fill="#dc2626" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${row.pendingQty > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(row.pendingQty))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(invShortName(row.label, 12))}</text>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-inv-chart="region" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按区域展示待下发数量">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function invMaterialBarChart(materials) {
+    const all = materials.filter(item => item.stockQty > 0).sort((a, b) => b.stockQty - a.stockQty || a.materialName.localeCompare(b.materialName, 'zh-CN'));
+    if (!all.length) return mgmtChartEmpty('当前筛选条件下暂无库存物料');
+    const data = all.slice(0, 12);
+    const width = 1100, left = 240, right = 90, top = 28, bottom = 42;
+    const height = Math.max(350, data.length * 36 + top + bottom);
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const scale = mgmtAxisScale(Math.max(1, ...data.map(item => item.stockQty)));
+    const grid = scale.ticks.map(value => {
+      const x = left + plotW * (value / scale.max);
+      return `<line x1="${x}" y1="${top}" x2="${x}" y2="${height - bottom}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${x}" y="${height - bottom + 18}" text-anchor="middle" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`;
+    }).join('');
+    const rowH = plotH / data.length;
+    const barH = Math.min(26, Math.max(18, rowH - 8));
+    const bars = data.map((item, index) => {
+      const y = top + index * rowH + (rowH - barH) / 2;
+      const barWidth = Math.max(2, (item.stockQty / scale.max) * plotW);
+      const tip = `${item.materialName} · 现有库存：${W.fmtQty(item.stockQty)}（${item.pendingBatches} 笔签收，实收 ${W.fmtQty(item.receivedQty)}，初始下发 ${W.fmtQty(item.dispatchedQty)}）`;
+      return `<text class="mgmt-axis-label" x="${left - 10}" y="${y + barH / 2 + 4}" text-anchor="end">${W.esc(invShortName(item.materialName, 18))}</text>
+        <rect x="${left}" y="${y}" width="${plotW}" height="${barH}" rx="6" fill="#f1f5f9"/>
+        <rect class="mgmt-bar ov-clickable" data-inv-chart="material" data-inv-click="material" data-inv-material="${W.esc(item.materialId || '')}" data-inv-label="${W.esc(item.materialName)}" data-inv-value="${item.stockQty}" x="${left}" y="${y}" width="${barWidth}" height="${barH}" rx="6" fill="#2563eb" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        <text class="mgmt-bar-label" x="${Math.min(left + barWidth + 8, width - 6)}" y="${y + barH / 2 + 4}" text-anchor="start">${W.esc(mgmtCompact(item.stockQty))}</text>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-inv-chart="material" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="按物料展示现有库存数量">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function invPhaseStackedChart(departments) {
+    const data = departments.filter(row => row.stockQty > 0 && (row.phase2Qty + row.phase3Qty + row.otherQty) > 0)
+      .sort((a, b) => b.stockQty - a.stockQty || a.label.localeCompare(b.label, 'zh-CN'));
+    if (!data.length) return mgmtChartEmpty('当前筛选条件下暂无库存构成数据');
+    const width = Math.max(780, data.length * 130 + 100), height = 330, left = 64, right = 24, top = 30, bottom = 50;
+    const plotW = width - left - right, plotH = height - top - bottom;
+    const totals = data.map(row => row.phase2Qty + row.phase3Qty + row.otherQty);
+    const scale = mgmtAxisScale(Math.max(1, ...totals));
+    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
+    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
+    const groupW = plotW / data.length;
+    const barW = Math.min(64, Math.max(22, groupW * 0.42));
+    const bars = data.map((row, index) => {
+      const centerX = left + groupW * (index + 0.5), x = centerX - barW / 2;
+      let base = 0;
+      const segments = INV_PHASES.map(part => {
+        const value = W.num(row[part.key]);
+        if (value <= 0) return '';
+        const y0 = yAt(base), y1 = yAt(base + value);
+        base += value;
+        const tip = `${row.label} · ${part.label}库存：${W.fmtQty(value)}`;
+        return `<rect class="mgmt-bar ov-clickable" data-inv-chart="phase" data-inv-click="phase" data-inv-dept="${W.esc(row.label)}" data-inv-phase="${W.esc(part.label)}" data-inv-value="${value}" x="${x}" y="${y1}" width="${barW}" height="${Math.max(1, y0 - y1)}" rx="2" fill="${part.color}" stroke="#fff" stroke-width="1" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>`;
+      }).join('');
+      const total = base;
+      return `${segments}${total > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, yAt(total) - 6)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(invShortName(row.label, 12))}</text>`;
+    }).join('');
+    return `<div class="mgmt-chart-shell">${mgmtLegend(INV_PHASES, 'dot')}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-inv-chart="phase" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按部门展示二期三期现有库存构成">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+  }
+
+  function invDetailArray(row) {
+    return [
+      row.recvAt, row.purchaseDate, row.receiptId, row.purchaseId, row.materialCode, row.materialName,
+      row.materialSpec, row.unit, row.category, row.department, row.region, row.phase, row.project, row.projectStage,
+      row.receivedQty, row.dispatchedQty, row.pendingQty, row.stockQty, row.recvBy, row.safe
+    ];
+  }
+
+  function invDetailSheetRows(rows) {
+    return [INV_DETAIL_HEADERS, ...rows.map(invDetailArray)];
+  }
+
+  function invModalRows(rows) {
+    return rows.map((row, index) => `<tr data-inv-detail-row="${W.esc(row.id || index)}">
+      <td>${W.esc(row.recvAt || '—')}</td>
+      <td>${W.esc(row.materialCode || '—')}</td>
+      <td><b>${W.esc(row.materialName || '—')}</b></td>
+      <td>${W.esc(row.materialSpec || '—')}</td>
+      <td>${W.esc(row.unit || '—')}</td>
+      <td>${W.esc(row.department || '—')}</td>
+      <td>${W.esc(row.region || '—')}</td>
+      <td>${W.esc(row.phase || '—')}</td>
+      <td class="num-cell">${W.fmtQty(row.receivedQty)}</td>
+      <td class="num-cell">${W.fmtQty(row.dispatchedQty)}</td>
+      <td class="num-cell"><b>${W.fmtQty(row.pendingQty)}</b></td>
+      <td class="num-cell"><b>${W.fmtQty(row.stockQty)}</b></td>
+      <td>${W.esc(row.recvBy || '—')}</td>
+    </tr>`).join('');
+  }
+
+  function invSafeFilename(value) {
+    return String(value || '库存明细').replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 80);
+  }
+
+  function openInventoryDetail(title, rows, filePrefix) {
+    const snapshot = invSnapshot(rows);
+    const body = invModalRows(rows) || `<tr><td colspan="13" class="empty">当前筛选条件下暂无明细</td></tr>`;
+    openModal(modalShell(`📦 ${W.esc(title)}`, `
+      <p class="muted">按签收批次展示实收、初始下发、待下发与现有库存明细；多级流转的下级分发不重复扣减库存。</p>
+      <div class="ov-summary-grid">
+        <div class="ov-summary-tile"><span class="l">明细笔数</span><span class="v">${rows.length}</span><span class="s">签收批次</span></div>
+        <div class="ov-summary-tile"><span class="l">待下发批次</span><span class="v">${snapshot.kpi.pendingBatches}</span><span class="s">已签收待下发</span></div>
+        <div class="ov-summary-tile"><span class="l">待下发数量</span><span class="v">${W.fmtQty(snapshot.kpi.pendingQty)}</span><span class="s">当前待下发</span></div>
+        <div class="ov-summary-tile"><span class="l">现有库存总量</span><span class="v">${W.fmtQty(snapshot.kpi.stockQty)}</span><span class="s">实收－初始下发</span></div>
+      </div>
+      <div class="twrap" style="max-height:520px"><table><thead><tr>${INV_MODAL_HEADERS.map(label => `<th>${label}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    `, `<button class="btn" onclick="closeModal()">返回看板</button><button class="btn pri" id="invDetailExport" ${rows.length ? '' : 'disabled'}>导出明细</button>`), '1380px');
+    const exportButton = $('#invDetailExport');
+    if (exportButton) exportButton.onclick = async () => {
+      if (!rows.length) return;
+      try {
+        const bytes = await W.xlsxBuild([{ name: '库存明细', rows: invDetailSheetRows(rows) }]);
+        W.downloadBlob(bytes, `${invSafeFilename(filePrefix)}_${W.today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        W.logOp('导出', 'inventory', '', `导出库存明细：${title}（${rows.length} 条）`); W.saveState();
+        W.toast('库存明细已导出');
+      } catch (error) { W.toast('导出失败：' + error.message); }
+    };
+  }
+
+  async function exportInventoryDashboard(snapshot, filters) {
+    const summaryRows = [
+      ['库存仪表盘'],
+      ['导出日期', W.today()],
+      ['部门', filters.depts.length ? filters.depts.join('、') : '全部部门'],
+      ['区域', filters.regions.length ? filters.regions.join('、') : '全部区域'],
+      ['期别', filters.phase || '全部期别'],
+      [],
+      ['指标', '数值'],
+      ['待下发批次', snapshot.kpi.pendingBatches],
+      ['待下发数量', snapshot.kpi.pendingQty],
+      ['现有库存总量', snapshot.kpi.stockQty],
+      ['库存物料数', snapshot.kpi.materialCount]
+    ];
+    const departmentRows = [
+      ['部门', '待下发批次', '待下发数量', '现有库存总量', '库存物料数', '实收数量', '初始下发数量'],
+      ...snapshot.departments.map(row => [row.label, row.pendingBatches, row.pendingQty, row.stockQty, row.materialCount, row.receivedQty, row.dispatchedQty])
+    ];
+    const regionRows = [
+      ['区域', '待下发批次', '待下发数量', '现有库存总量', '库存物料数', '实收数量', '初始下发数量'],
+      ...snapshot.regions.map(row => [row.label, row.pendingBatches, row.pendingQty, row.stockQty, row.materialCount, row.receivedQty, row.dispatchedQty])
+    ];
+    const materialRows = [
+      ['物料编码', '物料名称', '规格型号', '单位', '物品分类', '安全库存', '实收数量', '初始下发数量', '待下发数量', '现有库存数量', '待下发批次', '最近签收日期'],
+      ...snapshot.materials.map(row => [row.materialCode, row.materialName, row.materialSpec, row.unit, row.category, row.safe, row.receivedQty, row.dispatchedQty, row.pendingQty, row.stockQty, row.pendingBatches, row.latestRecvAt])
+    ];
+    try {
+      const bytes = await W.xlsxBuild([
+        { name: '库存汇总', rows: summaryRows },
+        { name: '部门汇总', rows: departmentRows },
+        { name: '区域汇总', rows: regionRows },
+        { name: '物料库存', rows: materialRows },
+        { name: '库存明细', rows: invDetailSheetRows(snapshot.stockRows) },
+        { name: '待下发明细', rows: invDetailSheetRows(snapshot.pendingRows) }
+      ]);
+      W.downloadBlob(bytes, `库存仪表盘_${W.today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      W.logOp('导出', 'inventory', '', `导出库存仪表盘 Excel（部门：${filters.depts.join('、') || '全部'}；区域：${filters.regions.join('、') || '全部'}；期别：${filters.phase || '全部'}）`); W.saveState();
+      W.toast('库存仪表盘明细已导出');
+    } catch (error) { W.toast('导出失败：' + error.message); }
+  }
+
+  function renderInventoryDashboard() {
+    const pane = $('#pane-inventory');
+    if (!pane) return;
+    const allRows = invAllRows();
+    const deptNames = invOrderedNames([...new Set(allRows.map(row => row.department))], INV_DEPT_ORDER);
+    const regionNames = invOrderedNames([...new Set(allRows.map(row => row.region))], INV_REGION_ORDER);
+    const filters = invFilters();
+    const rows = invFilterRows(allRows, filters);
+    const snapshot = invSnapshot(rows);
+    const deptOptions = deptNames.map(name => `<option value="${W.esc(name)}" ${filters.depts.includes(name) ? 'selected' : ''}>${W.esc(name)}</option>`).join('');
+    const regionOptions = regionNames.map(name => `<option value="${W.esc(name)}" ${filters.regions.includes(name) ? 'selected' : ''}>${W.esc(name)}</option>`).join('');
+    const phaseOptions = ['', '二期', '三期', '其他期别'].map(value => `<option value="${W.esc(value)}" ${filters.phase === value ? 'selected' : ''}>${value ? W.esc(value) : '全部期别'}</option>`).join('');
+    const regionChart = invRegionBarChart(snapshot.regions);
+    const materialChart = invMaterialBarChart(snapshot.materials);
+    const phaseChart = invPhaseStackedChart(snapshot.departments);
+    const materialNote = snapshot.materials.length > 12 ? `显示库存前 12 种（共 ${snapshot.materials.length} 种）· ` : '';
+    pane.innerHTML = `
+      <div class="card mgmt-filter-card">
+        <div class="mgmt-filter-head">
+          <div><h3>库存仪表盘</h3><span class="muted">待下发与现有库存实时快照 · 按部门、区域、期别联动</span></div>
+          <div class="ov-head-actions"><span class="mgmt-period-badge">截至 ${W.esc(W.today())} · 实收累计－初始下发</span><button type="button" class="btn sm" id="invExport">导出明细</button></div>
+        </div>
+        <div class="mgmt-filter-bar inv-filter-bar">
+          <label>部门（可多选）<select id="invDepts" multiple size="4">${deptOptions}</select></label>
+          <label>区域（可多选）<select id="invRegions" multiple size="4">${regionOptions}</select></label>
+          <label>期别<select id="invPhase">${phaseOptions}</select></label>
+          <button type="button" class="btn sm" id="invReset">重置筛选</button>
+        </div>
+        <p class="muted">待下发按已签收但尚未完成初始下发的批次统计；现有库存按实收累计减初始下发累计计算；多级流转的下级分发不重复扣减库存。按住 Ctrl / Cmd 可多选部门和区域。</p>
+      </div>
+      <div class="mgmt-kpi-grid inv-kpi-grid">
+        <button type="button" class="mgmt-kpi blue inv-kpi" data-inv-kpi="pendingBatches"><span class="l">待下发批次</span><span class="v">${snapshot.kpi.pendingBatches}</span><span class="s">已签收待下发 · ${W.fmtQty(snapshot.kpi.pendingQty)} 件</span></button>
+        <button type="button" class="mgmt-kpi orange inv-kpi" data-inv-kpi="pendingQty"><span class="l">待下发数量</span><span class="v">${W.fmtQty(snapshot.kpi.pendingQty)}</span><span class="s">${snapshot.kpi.pendingBatches} 笔签收待下发</span></button>
+        <button type="button" class="mgmt-kpi cyan inv-kpi" data-inv-kpi="stockQty"><span class="l">现有库存总量</span><span class="v">${W.fmtQty(snapshot.kpi.stockQty)}</span><span class="s">实收累计－初始下发累计</span></button>
+        <button type="button" class="mgmt-kpi green inv-kpi" data-inv-kpi="materialCount"><span class="l">现有库存物料</span><span class="v">${snapshot.kpi.materialCount}</span><span class="s">库存数量大于 0 的物料种数</span></button>
+      </div>
+      <div class="inv-chart-grid">
+        <div class="card mgmt-chart-card"><h3>待下发数量（按区域） <span class="sp muted">点击柱体查看该区域明细</span></h3>${regionChart}</div>
+        <div class="card mgmt-chart-card"><h3>现有库存数量（按物料） <span class="sp muted">${materialNote}点击柱体查看物料明细</span></h3>${materialChart}</div>
+      </div>
+      <div class="card mgmt-chart-card inv-phase-card"><h3>各部门现有库存构成（二期 / 三期） <span class="sp muted">点击柱段查看部门与期别明细</span></h3>${phaseChart}</div>`;
+    const applyFilters = () => {
+      FILTER.invDepts = [...$('#invDepts').selectedOptions].map(option => option.value);
+      FILTER.invRegions = [...$('#invRegions').selectedOptions].map(option => option.value);
+      FILTER.invPhase = $('#invPhase').value;
+      W.renderAll();
+    };
+    $('#invDepts').onchange = applyFilters;
+    $('#invRegions').onchange = applyFilters;
+    $('#invPhase').onchange = applyFilters;
+    $('#invReset').onclick = () => {
+      FILTER.invDepts = [];
+      FILTER.invRegions = [];
+      FILTER.invPhase = '';
+      W.renderAll();
+    };
+    $('#invExport').onclick = () => exportInventoryDashboard(snapshot, filters);
+    pane.querySelectorAll('[data-inv-kpi]').forEach(button => button.onclick = () => {
+      const key = button.dataset.invKpi;
+      if (key === 'pendingBatches' || key === 'pendingQty') {
+        openInventoryDetail('待下发明细', snapshot.pendingRows, '待下发明细');
+      } else {
+        openInventoryDetail('现有库存明细', snapshot.stockRows, '现有库存明细');
+      }
+    });
+    pane.querySelectorAll('[data-inv-click="region"]').forEach(node => node.onclick = () => {
+      const region = node.dataset.invRegion || '';
+      openInventoryDetail(`${region} · 待下发明细`, snapshot.pendingRows.filter(row => row.region === region), `${region}_待下发明细`);
+    });
+    pane.querySelectorAll('[data-inv-click="material"]').forEach(node => node.onclick = () => {
+      const materialId = node.dataset.invMaterial || '';
+      const materialName = node.dataset.invLabel || '';
+      openInventoryDetail(`${materialName} · 现有库存明细`, snapshot.stockRows.filter(row => materialId ? row.materialId === materialId : row.materialName === materialName), `${materialName}_库存明细`);
+    });
+    pane.querySelectorAll('[data-inv-click="phase"]').forEach(node => node.onclick = () => {
+      const department = node.dataset.invDept || '';
+      const phase = node.dataset.invPhase || '';
+      openInventoryDetail(`${department} · ${phase} · 库存明细`, snapshot.stockRows.filter(row => row.department === department && row.phase === phase), `${department}_${phase}_库存明细`);
     });
     bindManagementChartTips(pane);
   }
@@ -3454,6 +3892,8 @@
     if (!parent) { W.toast('上级分发记录不存在'); return; }
     const parentSignoff = W.signoffOf(parent.id);
     if (!parentSignoff) { W.toast('上级分发尚未签收确认，不能继续下发'); return; }
+    const parentDept = String(parent.parentDept || W.dispatchParentOfRegion(parent.region) || '').trim();
+    if (parentDept !== 'QC') { W.toast('仅 QC 上级部门的分发支持继续下发'); return; }
     if (!W.canContinueDispatch(parent)) { W.toast('当前身份不能继续下发该记录'); return; }
     const remaining = W.dispatchRemainingQty(parent);
     if (remaining <= 0) { W.toast('该分发数量已全部继续下发'); return; }
@@ -4176,7 +4616,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.39服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.40服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -5017,7 +5457,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, invAllRows, invFilterRows, invSnapshot, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -5032,6 +5472,7 @@
       switch (curTab) {
         case 'overview': renderOverviewDashboard(); break;
         case 'management': renderManagementDashboard(); break;
+        case 'inventory': renderInventoryDashboard(); break;
         case 'dashboard': renderDashboard(); break;
         case 'materials': renderMaterials(); break;
         case 'purchases': renderPurchases(); break;
@@ -5067,11 +5508,14 @@
     mgmtDepartmentRows,
     mgmtTrendPoints,
     mgmtMaterialRows,
+    invAllRows,
+    invFilterRows,
+    invSnapshot,
     ovSnapshot,
     ovSummary,
     ovTypeRows,
     ovDepartmentRows,
     ovTrendPoints
   });
-  switchTab(['overview', 'management', 'dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
+  switchTab(['overview', 'management', 'inventory', 'dashboard', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'].includes(initial) ? initial : 'dashboard');
 })();

@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.39 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.40 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -896,6 +896,8 @@ window.WZ = (function () {
   }
   function canContinueDispatch(parent) {
     if (!parent || !signoffOf(parent.id)) return false;
+    const parentDept = String(parent.parentDept || dispatchParentOfRegion(parent.region) || '').trim();
+    if (parentDept !== 'QC') return false;
     if (SYNC.admin || canEditFlow()) return true;
     if (!AREA_ROLES.includes(ME.role) || !isMemberMatched()) return false;
     const claimant = memberById(parent.claimantId);

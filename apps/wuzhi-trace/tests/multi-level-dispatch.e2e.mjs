@@ -36,6 +36,7 @@ try {
     W.upsert('members', { id: 'm-qc', username: 'qc.multi', name: '原一菲', role: '区域领用人', region: 'IPQC2', regions: ['IPQC2', 'IPQC3', 'OQC'], dept: '品质部', enabled: true }, '多级下发测试签收人');
     W.upsert('members', { id: 'm-mp', username: 'mp.multi', name: '王巧平', role: '区域领用人', region: 'IPQC2', regions: ['IPQC2'], dept: '品质部', enabled: true }, '多级下发测试二级签收人');
     W.upsert('members', { id: 'm-mp2', username: 'mp2.multi', name: '张下游', role: '区域领用人', region: 'IPQC2', regions: ['IPQC2'], dept: '品质部', enabled: true }, '多级下发测试三级签收人');
+    W.upsert('members', { id: 'm-aim', username: 'aim.multi', name: 'AIM领用人', role: '区域领用人', region: 'AIM', regions: ['AIM'], dept: '品质部', enabled: true }, '多级下发测试AIM签收人');
     W.upsert('materials', { id: 'm-multi', code: 'MULTI-001', name: '多级流转测试物料', spec: '1盒', unit: '盒' }, '多级流转测试物料');
     W.upsert('purchases', { id: 'p-multi', mid: 'm-multi', qty: 10, date: W.today(), dept: '品质部', approvalStatus: W.APPROVAL_APPROVED, approvedAt: `${W.today()} 09:00:00`, oaRequestUnit: 'MP IPQC', by: '申请人', approvedBy: '武欣雨' }, '多级流转测试申领');
     W.upsert('arrivals', { id: 'a-multi', pid: 'p-multi', mid: 'm-multi', arrQty: 10, arrDate: W.today() }, '多级流转测试到货');
@@ -178,6 +179,20 @@ try {
   assert.equal(summary.continueLogs.length, 2);
   assert.ok(summary.continueLogs.some(detail => detail.includes('第2级')));
   assert.ok(summary.continueLogs.some(detail => detail.includes('第3级')));
+
+  await page.evaluate(() => {
+    const W = window.WZ;
+    W.SYNC.admin = true;
+    W.upsert('dispatches', {
+      id: 'd-aim-root', mid: 'm-multi', parentDept: 'AIM', region: 'AIM', qty: 1, at: W.nowStr(),
+      byWho: '武欣雨', claimantId: 'm-aim', claimantName: 'AIM领用人'
+    }, '非QC部门继续下发限制测试');
+    W.upsert('signoffs', { id: 's-aim-root', did: 'd-aim-root', signer: 'AIM领用人', sigAt: W.nowStr(), sigData: '' }, '非QC部门签收限制测试');
+    W.renderAll();
+  });
+  await page.waitForFunction(() => document.querySelector('[data-dispatch-row="d-aim-root"]'));
+  assert.equal(await page.locator('[data-dispatch-row="d-aim-root"] [data-continue]').count(), 0);
+  assert.equal(await page.locator('[data-dispatch-row="d-aim-root"] [data-flow]').count(), 1);
   assert.deepEqual(pageErrors, []);
   console.log('PASS 多级流转下发：上级签收后可继续下发，三级下发记录、流程、电子签字、日志与库存去重均正常');
 } finally {

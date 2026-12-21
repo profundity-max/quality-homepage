@@ -313,6 +313,8 @@ function canSignForDispatch(who, dispatch) {
 
 function canContinueDispatch(who, parent, fullData) {
   if (!who || !parent || !AREA_ROLES.has(who.role)) return false;
+  const parentDept = String(parent.parentDept || dispatchParentOfRegion(parent.region) || '').trim();
+  if (parentDept !== 'QC') return false;
   const signoff = Object.values((fullData && fullData.signoffs) || {}).find((record) => record.did === parent.id);
   if (!signoff) return false;
   const claimant = findMember(fullData, parent.claimantId, parent.claimantName);
@@ -542,6 +544,13 @@ function validatePermissions({ previousData, nextData, fullData, who }) {
           continue;
         }
         const parent = fullData.dispatches && fullData.dispatches[after.parentDispatchId];
+        if (parent) {
+          const parentDept = String(parent.parentDept || dispatchParentOfRegion(parent.region) || '').trim();
+          if (parentDept !== 'QC') {
+            violations.push(`dispatches/${id}：仅 QC 上级部门的分发支持继续下发`);
+            continue;
+          }
+        }
         if (!canContinueDispatch(who, parent, fullData)) {
           violations.push(`dispatches/${id}：只有上级分发签收人或管理员可以继续下发`);
           continue;
@@ -789,6 +798,8 @@ function validateBusinessRecord({ collection, before, after, fullData }) {
       if (!parent) {
         violations.push('上级分发记录不存在');
       } else {
+        const parentDept = String(parent.parentDept || dispatchParentOfRegion(parent.region) || '').trim();
+        if (parentDept !== 'QC') violations.push('仅 QC 上级部门的分发支持继续下发');
         const parentSigned = Object.values(fullData.signoffs || {}).some(
           (signoff) => signoff.did === parent.id,
         );

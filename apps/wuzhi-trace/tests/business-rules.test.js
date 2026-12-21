@@ -491,6 +491,27 @@ test('未签收的上级分发不能继续下发，非签收人也不能代为�
   assert.match(permissionViolations.join('\n'), /只有上级分发签收人或管理员可以继续下发/);
 });
 
+test('仅 QC 上级部门的分发支持继续下发', () => {
+  const now = Date.now();
+  const parent = rec('d1', {
+    mid: 'm1', parentDept: 'Rel Lab', region: '实验室二期', qty: 4,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, now - 1000, '审核员甲');
+  const signoff = rec('s1', { did: 'd1', signer: '领用人甲' }, now, '领用人甲');
+  const child = rec('d2', {
+    parentDispatchId: 'd1', dispatchLevel: 2, mid: 'm1', parentDept: 'Rel Lab', region: '实验室二期', qty: 1,
+    claimantId: 'm-lead', claimantName: '领用人甲',
+  }, now + 1, '审核员甲');
+  const data = stateWith({ members, dispatches: { d1: parent }, signoffs: { s1: signoff } }).data;
+  const violations = validateMutation({
+    previousData: { tomb: {}, dispatches: {} },
+    nextData: { tomb: {}, dispatches: { d2: child } },
+    fullData: data,
+    who: reviewer,
+  });
+  assert.match(violations.join('\n'), /仅 QC 上级部门的分发支持继续下发/);
+});
+
 test('上级分发数量不能小于已继续下发数量，也不能删除已有下级的分发', () => {
   const now = Date.now();
   const root = rec('d1', {
