@@ -40,11 +40,11 @@ try {
     W.SYNC.systemAdmin = true;
     W.upsert('members', { id: 'claim-1', username: 'ipqc2', name: '张领用', role: '区域领用人', region: 'IPQC2', regions: ['IPQC2', 'IPQC3'], dept: '品质部', enabled: true }, '测试领用人');
     const records = [
-      { id: 'p-a', mid: 'm-a', name: '批量到货物料A', qty: 8, unit: '品质一课', project: 'AIM', stage: '量产', area: 'MP IPQC AOI', location: '二期', detail: '3F东侧' },
-      { id: 'p-b', mid: 'm-b', name: '批量到货物料B', qty: 6, unit: '品质二课', project: 'Jupiter/Mars', stage: 'MP', area: 'Rel Lab', location: '三期', detail: '1F实验室' }
+      { id: 'p-a', mid: 'm-a', name: '批量到货物料A', qty: 8, unit: '品质一课', project: 'AIM', stage: '量产', area: 'MP IPQC AOI', location: '二期', detail: '3F东侧', spec: 'A-规格/50×60mm', note: 'A-物料档案描述：批量下发继承说明' },
+      { id: 'p-b', mid: 'm-b', name: '批量到货物料B', qty: 6, unit: '品质二课', project: 'Jupiter/Mars', stage: 'MP', area: 'Rel Lab', location: '三期', detail: '1F实验室', spec: 'B-规格/10kg/桶', note: 'B-物料档案描述：实验室接收物料使用' }
     ];
     for (const record of records) {
-      W.upsert('materials', { id: record.mid, code: record.id.toUpperCase(), name: record.name, spec: '1箱', unit: '箱' }, record.name);
+      W.upsert('materials', { id: record.mid, code: record.id.toUpperCase(), name: record.name, spec: record.spec, note: record.note, unit: '箱' }, record.name);
       W.upsert('purchases', {
         id: record.id,
         mid: record.mid,
@@ -108,10 +108,12 @@ try {
   await page.locator('#btnBatchDispatch').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('批量物料下发'));
   assert.equal(await page.locator('#modalBox [data-dispatch-pick]:checked').count(), 2);
+  const batchHeaders = (await page.locator('.dispatch-batch-table thead th').allTextContents()).map(text => text.trim());
+  for (const label of ['规格型号', '描述']) assert.ok(batchHeaders.includes(label), `批量下发缺少列：${label}`);
   const batchText = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
-  for (const value of ['品质一课', 'AIM', '量产', 'MP IPQC AOI / 二期 / 3F东侧', '品质二课', 'Jupiter/Mars', 'MP', 'Rel Lab / 三期 / 1F实验室']) assert.ok(batchText.includes(value));
+  for (const value of ['A-规格/50×60mm', 'A-物料档案描述：批量下发继承说明', 'B-规格/10kg/桶', 'B-物料档案描述：实验室接收物料使用', '品质一课', 'AIM', '量产', 'MP IPQC AOI / 二期 / 3F东侧', '品质二课', 'Jupiter/Mars', 'MP', 'Rel Lab / 三期 / 1F实验室']) assert.ok(batchText.includes(value));
   const dispatchModalWidth = await page.locator('#modalBox').evaluate(element => element.getBoundingClientRect().width);
-  assert.ok(dispatchModalWidth > 1200);
+  assert.ok(dispatchModalWidth > 1450);
   assert.equal(await page.locator('#fDispatchParent').inputValue(), '');
   await page.locator('#fDispatchParent').selectOption('QC');
   await page.locator('#fDispatchRegion').selectOption('IPQC3');
@@ -129,7 +131,7 @@ try {
   assert.deepEqual(dispatches.map(item => Number(item.qty)).sort((a, b) => a - b), [2, 3]);
   assert.ok(dispatches.every(item => item.parentDept === 'QC' && item.region === 'IPQC3' && item.claimantId === 'claim-1'));
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 已核准到货多选批量登记与下发申领上下文自动关联');
+  console.log('PASS 已核准到货多选批量登记与下发申领上下文自动关联，批量下发显示物料档案规格型号与描述');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

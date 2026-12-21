@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.42 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.43 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -866,7 +866,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.42 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.43 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -4160,8 +4160,10 @@
       const material = W.get('materials', arrival.mid);
       const purchase = arrival.pid ? W.get('purchases', arrival.pid) : null;
       const [requestUnit, project, projectStage, stationLocation] = arrivalPurchaseContext(purchase).map(([, value]) => value);
+      const spec = (material && material.spec) || (purchase && purchase.spec) || '';
+      const description = (material && material.note) || (purchase && (purchase.description || purchase.note)) || '';
       const checked = selectedPreset.has(arrival.id);
-      return `<tr><td><input type="checkbox" data-dispatch-pick="${arrival.id}" data-available="${available}" ${checked ? 'checked' : ''} aria-label="选择${W.esc(material ? material.name : '物料')}下发"></td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b><br><span class="muted">${W.esc(arrival.arrDate)} · 已签收 ${W.fmtQty(receipt.recvQty)} · 已发 ${W.fmtQty(W.dispatchedOf(arrival.id))}</span></td><td>${W.esc(requestUnit)}</td><td>${W.esc(project)}</td><td>${W.esc(projectStage)}</td><td>${W.esc(stationLocation)}</td><td class="num-cell"><b>${W.fmtQty(available)}</b></td><td><input type="number" min="0" max="${available}" step="any" value="${available}" data-dispatch-qty="${arrival.id}" data-dispatch-available="${available}" ${checked ? '' : 'disabled'} aria-label="${W.esc(material ? material.name : '物料')}本次下发数量"></td></tr>`;
+      return `<tr><td><input type="checkbox" data-dispatch-pick="${arrival.id}" data-available="${available}" ${checked ? 'checked' : ''} aria-label="选择${W.esc(material ? material.name : '物料')}下发"></td><td><b>${W.esc(material ? material.name : '（已删物料）')}</b><br><span class="muted">${W.esc(arrival.arrDate)} · 已签收 ${W.fmtQty(receipt.recvQty)} · 已发 ${W.fmtQty(W.dispatchedOf(arrival.id))}</span></td><td><div class="dispatch-spec-cell" title="${W.esc(spec)}">${W.esc(spec || '—')}</div></td><td><div class="dispatch-description-cell" title="${W.esc(description)}">${W.esc(description || '—')}</div></td><td>${W.esc(requestUnit)}</td><td>${W.esc(project)}</td><td>${W.esc(projectStage)}</td><td>${W.esc(stationLocation)}</td><td class="num-cell"><b>${W.fmtQty(available)}</b></td><td><input type="number" min="0" max="${available}" step="any" value="${available}" data-dispatch-qty="${arrival.id}" data-dispatch-available="${available}" ${checked ? '' : 'disabled'} aria-label="${W.esc(material ? material.name : '物料')}本次下发数量"></td></tr>`;
     }).join('');
     openModal(modalShell('📤 批量物料下发', `
       <div class="frow">
@@ -4172,9 +4174,9 @@
         <label>分发时间<input id="fDispatchAt" value="${W.esc(W.nowStr())}"></label>
       </div>
       <div class="batch-bar"><span class="batch-title">选择物料</span><span class="batch-count" id="dispatchBatchCount">已选 0 项</span><button class="btn sm" type="button" id="dispatchBatchAll">全选</button></div>
-      <div class="twrap" style="max-height:440px"><table class="dispatch-batch-table"><thead><tr><th><input type="checkbox" id="dispatchBatchSelectAll" aria-label="全选可下发物料"></th><th>物料 / 签收信息</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>可发数量</th><th>本次数量</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="twrap" style="max-height:440px"><table class="dispatch-batch-table"><thead><tr><th><input type="checkbox" id="dispatchBatchSelectAll" aria-label="全选可下发物料"></th><th>物料 / 签收信息</th><th>规格型号</th><th>描述</th><th>申请课级单位</th><th>项目</th><th>项目阶段</th><th>详细工站地点</th><th>可发数量</th><th>本次数量</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="muted">上级部门必选，分发区域可选；未选分发区域时，领用人按上级部门范围匹配。每项物料会分别生成独立分发记录，并保留对应申领、到货和签收追溯关系。</p>
-    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量下发</button>`), '1250px');
+    `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="fSave">批量下发</button>`), '1520px');
     const picks = [...document.querySelectorAll('#modalBox [data-dispatch-pick]')];
     const refreshPicks = () => {
       let count = 0;
@@ -4681,7 +4683,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.42服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.43服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
