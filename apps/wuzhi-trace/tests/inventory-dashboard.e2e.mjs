@@ -161,8 +161,43 @@ try {
     await mkdir(process.env.INVENTORY_SHOT_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.INVENTORY_SHOT_DIR, 'inventory-dashboard.png'), fullPage: true });
   }
+
+  await page.evaluate(() => {
+    const W = window.WZ;
+    W.remove('materials', 'm-a', '库存看板测试删除物料');
+    W.renderAll();
+  });
+  await page.waitForFunction(() => document.querySelector('[data-inv-kpi="stockQty"] .v')?.textContent === '18');
+  await expectKpis(2, 18, 18, 2);
+  assert.equal(await page.evaluate(() => window.WZ.testHooks.invAllRows().some(row => row.materialName === '（已删物料）')), false);
+  const remainingMaterialBars = await page.locator('svg[data-inv-chart="material"] rect[data-inv-click="material"]').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invMaterial, Number(node.dataset.invValue)])));
+  assert.deepEqual(remainingMaterialBars, { 'm-d': 10, 'm-b': 8 });
+  assert.doesNotMatch(await page.locator('#pane-inventory').textContent(), /（已删物料）|手套/);
+  await page.locator('[data-inv-kpi="stockQty"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('现有库存明细'));
+  assert.equal(await page.locator('#modalBox [data-inv-detail-row]').count(), 2);
+  assert.doesNotMatch(await page.locator('#modalBox').textContent(), /（已删物料）|手套/);
+  await page.getByRole('button', { name: '返回看板' }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  const afterDeleteDownloadPromise = page.waitForEvent('download');
+  await page.locator('#invExport').click();
+  const afterDeleteDownload = await afterDeleteDownloadPromise;
+  const afterDeleteBytes = await readFile(await afterDeleteDownload.path());
+  const afterDeleteExport = await page.evaluate(async base64 => {
+    const binary = atob(base64); const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(bytes);
+    return { stockRows: sheets['库存明细'], materialRows: sheets['物料库存'], regionRows: sheets['区域汇总'] };
+  }, afterDeleteBytes.toString('base64'));
+  assert.equal(afterDeleteExport.stockRows.length, 3);
+  assert.equal(afterDeleteExport.materialRows.length, 3);
+  assert.ok(!afterDeleteExport.stockRows.some(row => row.includes('手套') || row.includes('m-a')));
+  assert.ok(!afterDeleteExport.materialRows.some(row => row.includes('手套') || row.includes('m-a')));
+  assert.ok(!afterDeleteExport.regionRows.some(row => row[0] === 'MP IPQC'));
+
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 库存仪表盘：待下发与现有库存、部门/区域/期别筛选、三组图表、下钻明细和 Excel 导出正常');
+  console.log('PASS 库存仪表盘：待下发与现有库存、部门/区域/期别筛选、三组图表、下钻、导出及删除物料后统计同步剔除正常');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -37,6 +37,34 @@ const MIME = {
   '.png': 'image/png',
 };
 
+function matchMaterialImport(materials, code, name) {
+  const normalizedCode = String(code == null ? '' : code).trim();
+  const normalizedName = String(name == null ? '' : name).trim();
+  const items = (Array.isArray(materials) ? materials : []).filter(Boolean);
+  if (normalizedCode && normalizedName) {
+    const exact = items.find(
+      (material) =>
+        String(material.code || '').trim() === normalizedCode &&
+        String(material.name || '').trim() === normalizedName,
+    );
+    if (exact) return { status: 'matched', material: exact };
+    const codeOwner = items.find((material) => String(material.code || '').trim() === normalizedCode);
+    if (codeOwner) {
+      return {
+        status: 'conflict',
+        material: codeOwner,
+        reason: `存货编码「${normalizedCode}」已存在，但物料名称为「${String(codeOwner.name || '').trim() || '空'}」，与导入名称「${normalizedName}」不一致`,
+      };
+    }
+    return { status: 'new', material: null };
+  }
+  if (normalizedCode) {
+    const codeOwner = items.find((material) => String(material.code || '').trim() === normalizedCode);
+    return codeOwner ? { status: 'matched', material: codeOwner } : { status: 'new', material: null };
+  }
+  return { status: 'new', material: null };
+}
+
 function createBuildFingerprint(publicDir) {
   const hash = crypto.createHash('sha1');
   function walk(directory) {
@@ -542,17 +570,24 @@ function createServer({
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue;
       let id = String(row.id || '').trim();
-      if (!id) {
-        const code = String(row.code || '').trim();
-        const name = String(row.name || '').trim();
-        const matched = Object.values(draft.data.materials).find(
-          (material) =>
-            (code && String(material.code || '').trim() === code)
-            || (name && String(material.name || '').trim() === name),
+      let existing = id ? draft.data.materials[id] || null : null;
+      if (!existing) {
+        const matched = matchMaterialImport(
+          Object.values(draft.data.materials),
+          row.code,
+          row.name,
         );
-        id = matched ? matched.id : crypto.randomUUID();
+        if (matched.status === 'conflict') {
+          rejected.push({ reason: matched.reason });
+          continue;
+        }
+        if (matched.material) {
+          id = matched.material.id;
+          existing = matched.material;
+        } else if (!id) {
+          id = crypto.randomUUID();
+        }
       }
-      const existing = draft.data.materials[id] || null;
       const timestamp = Math.max(now(), Number(existing && existing.ts) + 1 || 0);
       const record = {
         id,

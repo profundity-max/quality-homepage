@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.41 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.42 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -413,21 +413,56 @@ window.WZ = (function () {
     if (opCount() > 0) scheduleFlush(400);
   }
 
+  function materialImportMatch(materials, code, name) {
+    const normalizedCode = String(code == null ? '' : code).trim();
+    const normalizedName = String(name == null ? '' : name).trim();
+    const items = (Array.isArray(materials) ? materials : []).filter(Boolean);
+    if (normalizedCode && normalizedName) {
+      const exact = items.find(material => String(material.code || '').trim() === normalizedCode && String(material.name || '').trim() === normalizedName);
+      if (exact) return { status: 'matched', material: exact };
+      const codeOwner = items.find(material => String(material.code || '').trim() === normalizedCode);
+      if (codeOwner) {
+        return {
+          status: 'conflict',
+          material: codeOwner,
+          reason: `存货编码「${normalizedCode}」已存在，但物料名称为「${String(codeOwner.name || '').trim() || '空'}」，与导入名称「${normalizedName}」不一致`
+        };
+      }
+      return { status: 'new', material: null };
+    }
+    if (normalizedCode) {
+      const codeOwner = items.find(material => String(material.code || '').trim() === normalizedCode);
+      return codeOwner ? { status: 'matched', material: codeOwner } : { status: 'new', material: null };
+    }
+    return { status: 'new', material: null };
+  }
+
   async function importMaterials(materials) {
-    const list = Array.isArray(materials) ? materials : [];
-    if (!list.length) return { ok: true, applied: [], rejected: [], touched: 0 };
+    const incoming = Array.isArray(materials) ? materials : [];
+    if (!incoming.length) return { ok: true, applied: [], rejected: [], touched: 0 };
     if (SYNC.mode !== 'server') {
       const applied = [];
-      for (const record of list) {
-        applied.push({ id: record.id, record: upsert('materials', record, `导入物料：${record.name || ''}`) });
+      const rejected = [];
+      for (const record of incoming) {
+        if (!record || typeof record !== 'object') continue;
+        const candidate = { ...record };
+        if (!candidate.id || !get('materials', candidate.id)) {
+          const match = materialImportMatch(list('materials'), candidate.code, candidate.name);
+          if (match.status === 'conflict') {
+            rejected.push({ reason: match.reason });
+            continue;
+          }
+          if (match.material) candidate.id = match.material.id;
+        }
+        applied.push({ id: candidate.id, record: upsert('materials', candidate, `导入物料：${candidate.name || ''}`) });
       }
-      return { ok: true, applied, rejected: [], touched: applied.length };
+      return { ok: true, applied, rejected, touched: applied.length };
     }
     const response = await fetch(SYNC.server + '/api/import/materials', {
       method: 'POST',
       headers: cloudHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({
-        materials: list,
+        materials: incoming,
         name: me().name,
         role: me().role,
         region: me().region,
@@ -1959,7 +1994,7 @@ window.WZ = (function () {
     get REGIONS() { return REGIONS; }, get REGION_LABEL() { return REGION_LABEL; }, get DEPTS() { return DEPTS; }, saveOrgCfg,
     state, get state$() { return state; }, SYNC, me, setMe, applyServerIdentity, isRole, isMemberMatched, systemAdminLabel, isSystemAdmin, canManageMaterials, canManageMembers, canImportMaterials, canEditFlow, canCreatePurchase, canReviewPurchase, canApprovePurchase, canConfirm, canConfirmDispatch, roleCapabilities,
     currentMember, resolveApprovalRoute, submitterMemberFor, approvalRouteSnapshot, purchaseImportKey,
-    upsert, remove, get, list, logOp, saveState, saveLocal, wipeCloud, saveCloudCfg, markEdit, importMaterials,
+    upsert, remove, get, list, logOp, saveState, saveLocal, wipeCloud, saveCloudCfg, markEdit, importMaterials, materialImportMatch,
     normalize, mergeStates, switchMode, updatePill, toast, onRender, renderAll, cloudCfg, cloudHeaders, upgradeLegacyPort, probeEx, autoDetect,
     pullStore, pushStore, pushPending, startAutoSync, stopAutoSync, shareUrl,
     flushOps, scheduleFlush, pendingOps: () => opCount(),

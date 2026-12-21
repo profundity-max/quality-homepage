@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.41 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.42 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -866,7 +866,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.41 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.42 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1525,6 +1525,7 @@
       const purchase = arrival && arrival.pid ? purchases.get(arrival.pid) || null : null;
       const materialId = receipt.mid || (arrival && arrival.mid) || (purchase && purchase.mid) || '';
       const material = materialId ? W.get('materials', materialId) : null;
+      if (!material) return null;
       const rawSubDept = purchase ? mgmtPurchaseSubDept(purchase) : '';
       const region = rawSubDept && rawSubDept !== '未分配下级部门' ? rawSubDept : '未分配区域';
       const department = purchase
@@ -1539,12 +1540,12 @@
         arrivalId: receipt.aid || '',
         purchaseId: purchase ? purchase.id : '',
         materialId: materialId,
-        materialCode: material ? material.code || '' : '',
-        materialName: material ? material.name : '（已删物料）',
-        materialSpec: material ? material.spec || '' : '',
-        unit: material ? material.unit || '' : '',
-        category: material ? material.category || '' : '',
-        safe: material ? W.num(material.safe) : 0,
+        materialCode: material.code || '',
+        materialName: material.name,
+        materialSpec: material.spec || '',
+        unit: material.unit || '',
+        category: material.category || '',
+        safe: W.num(material.safe),
         department,
         region,
         phase: invNormalizePhase(purchase),
@@ -1559,7 +1560,7 @@
         projectStage: purchase ? purchase.projectStage || '' : '',
         requestUnit: purchase ? purchase.oaRequestUnit || '' : ''
       };
-    }).filter(row => row.receivedQty > 0);
+    }).filter(row => row && row.receivedQty > 0);
   }
 
   function invFilters() {
@@ -1879,7 +1880,7 @@
           <label>期别<select id="invPhase">${phaseOptions}</select></label>
           <button type="button" class="btn sm" id="invReset">重置筛选</button>
         </div>
-        <p class="muted">待下发按已签收但尚未完成初始下发的批次统计；现有库存按实收累计减初始下发累计计算；多级流转的下级分发不重复扣减库存。按住 Ctrl / Cmd 可多选部门和区域。</p>
+        <p class="muted">待下发按已签收但尚未完成初始下发的批次统计；现有库存按实收累计减初始下发累计计算；多级流转的下级分发不重复扣减库存。已删除物料不计入当前库存快照，历史单据仍保留。按住 Ctrl / Cmd 可多选部门和区域。</p>
       </div>
       <div class="mgmt-kpi-grid inv-kpi-grid">
         <button type="button" class="mgmt-kpi blue inv-kpi" data-inv-kpi="pendingBatches"><span class="l">待下发批次</span><span class="v">${snapshot.kpi.pendingBatches}</span><span class="s">已签收待下发 · ${W.fmtQty(snapshot.kpi.pendingQty)} 件</span></button>
@@ -2818,16 +2819,16 @@
       ['1. “申领台账”工作表按行政模板表头展示，共11列并追加系统审批列；行政模板不涉及的 OA 列不展示。'],
       ['2. “导入模板”工作表为行政模板原表头：No、存货编码、存货名称、规格、描述、单位、申购数量、月消耗量、上月剩余量、提需部门、具体用途；请保持表头不变。'],
       ['3. 导入时请选择“行政模板”，系统会严格校验表头并自动映射到台账字段。'],
-      ['4. 存货编码或存货名称至少填写一项；申购数量为空或无法识别时仍会导入并标记为“待补充”。'],
+      ['4. 请同时填写存货编码和存货名称，系统按两项精确核对已有物料；仅名称相同但编码不同会按新增物料处理。申购数量为空或无法识别时仍会导入并标记为“待补充”。'],
       ['5. 行政模板记录在其他模板不涉及的列留空；系统审批列始终保持显示。'],
     ] : [
       ['申领台账（OA模板视图）导出说明'],
       ['1. “导入模板”工作表与物料档案现有“OA请购提报 V1.0”模板一致，共34列；请保持表头不变。'],
-      ['2. 从表头下一行开始填写，每行代表一张OA请购单；存货编码或存货名称至少填写一项。'],
+      ['2. 从表头下一行开始填写，每行代表一张OA请购单；请同时填写存货编码和存货名称，系统按两项精确核对已有物料。'],
       ['3. 系统读取存货编码、存货名称、规格型号、单位、物品类型、请购数量、申请时间、申请部门、申请原因和地点等字段。'],
       ['4. 请购数量必须大于0，申请时间必填，推荐格式 YYYY-MM-DD。'],
       ['5. OA模板没有“请购来源”列，因此导入后默认归为“OA请购”；行政请购和其他来源请在申领台账中编辑。'],
-      ['6. 未匹配到物料档案时，系统会按OA模板中的编码、名称、规格、单位、物品类型自动创建物料。'],
+      ['6. 未按“存货编码 + 存货名称”匹配到物料档案时，系统会按OA模板中的编码、名称、规格、单位、物品类型自动创建物料；编码相同但名称不一致时会提示核对并跳过该行。'],
       ['7. 资料完整且审批路由正常时进入待审核或待核准；数量、日期或物料缺失时仍会导入，并标记为“待补充”。'],
       ['8. 同一文件的非空行全部导入；系统不会因业务字段相同而自动跳过，重复数据可在导入后使用“清理重复”人工检查。'],
       ['9. “申领台账”工作表是本次导出时的业务快照，可查看和归档；如需导入，请把数据填在有完整表头的工作表。'],
@@ -2931,14 +2932,23 @@
         const category = itemCategory || itemType || gv('category');
         const description = gv('description');
         const materials = W.list('materials');
-        let material = (code && materials.find(item => String(item.code || '').trim() === code))
-          || (materialName && materials.find(item => String(item.name || '').trim() === materialName))
-          || null;
+        let material = null;
+        if (materialNeedsCompletion) {
+          material = materials.find(item => !String(item.code || '').trim() && String(item.name || '').trim() === '待补充物料') || null;
+        } else {
+          const materialMatch = W.materialImportMatch(materials, code, materialName);
+          if (materialMatch.status === 'conflict') {
+            result.fail += 1;
+            result.errors.push(`行${lineNo}：${materialMatch.reason}，未导入`);
+            return;
+          }
+          material = materialMatch.material;
+        }
         if (!material) {
           material = W.upsert('materials', {
             code, name: materialName || code, spec, unit, category, note: description
           }, `申领导入自动创建物料：${materialName || code}`);
-          result.warnings.push(`行${lineNo}：物料「${materialName || code}」不存在，已自动创建档案`);
+          result.warnings.push(`行${lineNo}：物料「${materialName || code}」未按存货编码与名称匹配到已有档案，已自动创建`);
         }
         const candidate = {
           mid: material.id,
@@ -3111,7 +3121,7 @@
         { name: '填写说明', rows: [
           ['OA请购导入模板填写说明'],
           ['1. 从表头下一行开始填写，保持34列表头不变。'],
-          ['2. 存货编码或存货名称至少填写一项，请购数量必须可识别。'],
+          ['2. 请同时填写存货编码和存货名称，系统按两项精确核对已有物料；请购数量必须可识别。'],
           ['3. OA模板导入后默认归为OA请购，并按成员名单审批路由进入审批。'],
         ] },
       ]);
@@ -3134,7 +3144,7 @@
         <label>模板类型 *<select id="purchaseTemplateType"><option value="oa">OA模板</option><option value="admin">行政模板</option></select></label>
         <label>选择文件 *<input type="file" id="purchaseImpFile" accept=".xlsx,.csv"></label>
       </div>
-      <p class="muted">先选择模板类型，再上传对应文件。系统会严格校验表头并自动映射，无需手工选列。</p>
+      <p class="muted">先选择模板类型，再上传对应文件。系统会严格校验表头并自动映射，无需手工选列；物料按“存货编码 + 存货名称”同时核对，避免同名不同码匹配错误。</p>
       <div class="batch-bar" style="margin-top:10px"><span class="batch-title">模板下载</span>${templateDownloadButtonsHtml()}</div>
     `, `<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="purchaseImportStart">开始导入</button>`));
     bindTemplateDownloadButtons($('#modalBox'));
@@ -4671,7 +4681,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.41服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.42服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -4953,22 +4963,26 @@
       pick = { name: first, rows: firstRows || [] };
     }
     const rows = pick.rows || [];
-    if (rows.length < 2) return { pickName: pick.name, headers: [], mapping: {}, plan: { add: [], upd: [], skip: 0, empty: true } };
+    if (rows.length < 2) return { pickName: pick.name, headers: [], mapping: {}, plan: { add: [], upd: [], conflict: [], skip: 0, empty: true } };
     const headers = rows[0].map(h => String(h || '').trim());
     const mapping = W.guessMapping(headers, 'materials');
     if (mapping.name == null && mapping.code == null) throw new Error('未识别表头：需要「存货编码」或「存货名称」列');
     const classify = mp => {
-      const plan = { add: [], upd: [], skip: 0 };
+      const plan = { add: [], upd: [], conflict: [], skip: 0 };
       const gv = (r, f) => mp[f] != null ? String(r[mp[f]] == null ? '' : r[mp[f]]).trim() : '';
-      rows.slice(1).forEach(r => {
+      const materials = W.list('materials');
+      rows.slice(1).forEach((r, index) => {
         const code = gv(r, 'code'), name = gv(r, 'name');
         if ((!code && !name) || name === '存货名称' || name === '物料名称') { plan.skip++; return; }
-        const L = W.list('materials');
-        const mt = (code && L.find(x => String(x.code || '').trim() === code)) || (name && L.find(x => x.name === name)) || null;
+        const match = W.materialImportMatch(materials, code, name);
+        if (match.status === 'conflict') {
+          plan.conflict.push({ lineNo: index + 2, code, name, reason: match.reason });
+          return;
+        }
         const rec = { code: code, name: name || code, spec: gv(r, 'spec'), unit: gv(r, 'unit'), category: gv(r, 'category'), note: gv(r, 'note') };
         const safeRaw = gv(r, 'safe');
         if (safeRaw !== '' && W.num(safeRaw) > 0) rec.safe = W.num(safeRaw);
-        if (mt) plan.upd.push({ id: mt.id, name: mt.name, rec: rec }); else plan.add.push({ rec: rec });
+        if (match.material) plan.upd.push({ id: match.material.id, name: match.material.name, rec: rec }); else plan.add.push({ rec: rec });
       });
       return plan;
     };
@@ -4989,11 +5003,12 @@
     openModal(modalShell('⬆ 导入 OA 模板 · ' + W.esc(res.pickName), `
       <div class="imp-grid">${mapGrid()}</div>
       <p id="oaImpSummary"></p>
-      <p class="muted">更新按「存货编码」精确匹配，其次「物料名称」；未映射或为空的列不会覆盖档案已有值。</p>
+      <p class="muted">同时按「存货编码 + 存货名称」精确核对已有物料：两项同时一致才更新；名称相同但编码不同按新增处理；编码相同但名称不同列为冲突、不会覆盖原物料。</p>
     `, '<button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="oaImpGo">确认导入</button>'));
     const summary = () => {
       const plan = res.classify(mapping);
-      $('#oaImpSummary').innerHTML = '识别数据行：<b>' + (plan.add.length + plan.upd.length) + '</b> 条（<b>新增 ' + plan.add.length + '</b> · <b>更新 ' + plan.upd.length + '</b>），空行/示例行跳过 ' + plan.skip + ' 条。';
+      const conflicts = plan.conflict && plan.conflict.length ? ` · <b class="tag red">冲突 ${plan.conflict.length}</b>` : '';
+      $('#oaImpSummary').innerHTML = '识别数据行：<b>' + (plan.add.length + plan.upd.length + (plan.conflict ? plan.conflict.length : 0)) + '</b> 条（<b>新增 ' + plan.add.length + '</b> · <b>更新 ' + plan.upd.length + '</b>' + conflicts + '），空行/示例行跳过 ' + plan.skip + ' 条。';
       return plan;
     };
     document.querySelectorAll('[data-mf]').forEach(sel => {
@@ -5003,7 +5018,18 @@
     let plan = summary();
     $('#oaImpGo').onclick = async () => {
       plan = summary();
-      if (!plan.add.length && !plan.upd.length) { W.toast('没有可导入的数据行'); return; }
+      const conflictMessages = (plan.conflict || []).map(item => `行${item.lineNo}：${item.reason}`);
+      const showResult = (okCount, failures) => {
+        openModal(modalShell('📥 物料导入结果', `
+          <p>成功 <b class="tag green">${okCount}</b> · 失败 <b class="tag ${failures.length ? 'red' : 'gray'}">${failures.length}</b></p>
+          <div class="twrap" style="max-height:260px;margin-top:8px">${failures.length ? failures.map(message => `<div class="logline">${W.esc(message)}</div>`).join('') : '<p class="empty">全部导入成功</p>'}</div>
+        `, '<button class="btn pri" onclick="closeModal()">完成</button>'));
+      };
+      if (!plan.add.length && !plan.upd.length) {
+        if (conflictMessages.length) showResult(0, conflictMessages);
+        else W.toast('没有可导入的数据行');
+        return;
+      }
       const records = [];
       plan.add.forEach(({ rec }) => records.push({ ...rec, id: W.uid('mat'), safe: rec.safe == null ? 0 : rec.safe }));
       plan.upd.forEach(({ id, rec }) => {
@@ -5014,11 +5040,10 @@
       });
       try {
         const result = await W.importMaterials(records);
-        const rejected = result.rejected || [];
+        const failures = [...conflictMessages, ...(result.rejected || []).map(item => item.reason || '导入失败')];
         closeModal();
-        if (rejected.length) {
-          openModal(modalShell('📥 物料导入结果', `<p>成功 <b class="tag green">${(result.applied || []).length}</b> · 失败 <b class="tag red">${rejected.length}</b></p><div class="twrap" style="max-height:260px;margin-top:8px">${rejected.map(item => `<div class="logline">${W.esc(item.reason || '导入失败')}</div>`).join('')}</div>`, '<button class="btn pri" onclick="closeModal()">完成</button>'));
-        } else W.toast('已导入 ' + (result.applied || []).length + ' 条物料');
+        if (failures.length) showResult((result.applied || []).length, failures);
+        else W.toast('已导入 ' + (result.applied || []).length + ' 条物料');
         W.renderAll();
       } catch (error) { W.toast('导入失败：' + error.message); }
     };
@@ -5340,19 +5365,18 @@
     if (!W.canImportMaterials()) { W.toast('只有成员名单中的已登记人员或管理员可以导入物料档案'); return; }
     if (mapping.name == null && mapping.code == null) { W.toast('存货编码或物料名称列必须至少映射一个'); return; }
     const records = [];
-    const parseErrors = [];
+    const rowErrors = [];
     rows.forEach((row, index) => {
       const value = field => mapping[field] != null ? String(row[mapping[field]] == null ? '' : row[mapping[field]]).trim() : '';
       const code = value('code');
       const name = value('name');
       if ((!code && !name) || name === '存货名称' || name === '物料名称') return;
-      const existing = (code && W.list('materials').find(material => String(material.code || '').trim() === code))
-        || (name && W.list('materials').find(material => String(material.name || '').trim() === name))
-        || null;
-      if (!existing && !name && !code) {
-        parseErrors.push(`行${index + 2}：物料名称为空`);
+      const match = W.materialImportMatch(W.list('materials'), code, name);
+      if (match.status === 'conflict') {
+        rowErrors.push(`行${index + 2}：${match.reason}`);
         return;
       }
+      const existing = match.material;
       const record = { id: existing ? existing.id : W.uid('mat'), name: name || code };
       const optional = { code, spec: value('spec'), unit: value('unit'), category: value('category'), note: value('note') };
       for (const [key, val] of Object.entries(optional)) {
@@ -5364,19 +5388,17 @@
       else if (!existing) record.safe = 0;
       records.push(record);
     });
-    if (parseErrors.length) {
-      openModal(modalShell('📥 物料导入结果', `<p>有 <b class="tag red">${parseErrors.length}</b> 行无法解析</p><div class="twrap" style="max-height:260px;margin-top:8px">${parseErrors.map(error => `<div class="logline">${W.esc(error)}</div>`).join('')}</div>`, '<button class="btn pri" onclick="closeModal()">完成</button>'));
-      return;
-    }
     try {
-      const result = await W.importMaterials(records);
+      const result = records.length ? await W.importMaterials(records) : { applied: [], rejected: [] };
       const applied = result.applied || [];
-      const rejected = result.rejected || [];
+      const failures = [...rowErrors, ...(result.rejected || []).map(item => item.reason || '导入失败')];
+      if (!applied.length && !failures.length) { W.toast('没有可导入的数据行'); return; }
       openModal(modalShell('📥 物料导入结果', `
-        <p>成功 <b class="tag green">${applied.length}</b> · 失败 <b class="tag ${rejected.length ? 'red' : 'gray'}">${rejected.length}</b></p>
-        <div class="twrap" style="max-height:260px;margin-top:8px">${rejected.length ? rejected.map(item => `<div class="logline">${W.esc(item.reason || '导入失败')}</div>`).join('') : '<p class="empty">全部导入成功</p>'}</div>
+        <p>成功 <b class="tag green">${applied.length}</b> · 失败 <b class="tag ${failures.length ? 'red' : 'gray'}">${failures.length}</b></p>
+        <div class="twrap" style="max-height:260px;margin-top:8px">${failures.length ? failures.map(message => `<div class="logline">${W.esc(message)}</div>`).join('') : '<p class="empty">全部导入成功</p>'}</div>
       `, '<button class="btn pri" onclick="closeModal()">完成</button>'));
-      W.toast(`物料导入完成：成功 ${applied.length}，失败 ${rejected.length}`);
+      W.toast(`物料导入完成：成功 ${applied.length}，失败 ${failures.length}`);
+      W.renderAll();
     } catch (error) { W.toast('导入失败：' + error.message); }
   }
   async function importGo() {
@@ -5403,12 +5425,12 @@
         if ((!matName && !code) || matName === '存货名称' || matName === '物料名称') return;   // 跳过示例/空行
         const spec = gv('spec'), unit = gv('unit'), category = gv('category');
         const L = W.list('materials');
-        // 物料匹配：存货编码精确优先 → 名称精确兜底
-        let mt = (code && L.find(x => String(x.code || '').trim() === code)) ||
-          (matName && L.find(x => x.name === matName)) || null;
+        const materialMatch = W.materialImportMatch(L, code, matName);
+        if (materialMatch.status === 'conflict') throw new Error(materialMatch.reason);
+        let mt = materialMatch.material;
         if (!mt && target !== 'materials') {
           mt = W.upsert('materials', { code, name: matName || code, spec, unit, category }, `导入时自动创建物料：${matName || code}`);
-          warn++; errs.push(`行${lineNo}：物料「${matName || code}」不存在，已按 OA 信息自动创建档案`);
+          warn++; errs.push(`行${lineNo}：物料「${matName || code}」未按存货编码与名称匹配到已有档案，已自动创建`);
         }
         if (target === 'materials') {
           W.upsert('materials', { id: mt ? mt.id : undefined, code, name: matName || code, spec, unit, category, safe: W.num(gv('safe')), note: gv('note') }, `导入物料：${matName || code}`); ok++;

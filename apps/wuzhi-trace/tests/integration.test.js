@@ -432,6 +432,28 @@ test('成员名单中的普通成员可以导入物料档案，但不能手改�
   assert.equal(result.response.status, 200);
   assert.equal(result.body.applied.length, 1);
   assert.equal(result.body.applied[0].record.name, '无尘布');
+  const firstMaterialId = result.body.applied[0].id;
+
+  result = await json(base, '/api/import/materials', {
+    method: 'POST',
+    headers: memberHeaders,
+    body: JSON.stringify({ materials: [{ code: 'CL-2', name: '无尘布', unit: '包', safe: 2 }] }),
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.applied.length, 1);
+  assert.notEqual(result.body.applied[0].id, firstMaterialId);
+  assert.equal(result.body.applied[0].record.code, 'CL-2');
+  assert.equal(result.body.applied[0].record.name, '无尘布');
+
+  result = await json(base, '/api/import/materials', {
+    method: 'POST',
+    headers: memberHeaders,
+    body: JSON.stringify({ materials: [{ code: 'CL-1', name: '错误名称', unit: '包', safe: 2 }] }),
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.applied.length, 0);
+  assert.equal(result.body.rejected.length, 1);
+  assert.match(result.body.rejected[0].reason, /存货编码.*已存在.*不一致/);
 
   result = await json(base, '/api/import/materials', {
     method: 'POST',
