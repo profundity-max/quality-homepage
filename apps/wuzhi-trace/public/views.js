@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.43 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.44 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -866,7 +866,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.43 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.44 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1692,7 +1692,7 @@
     const bars = data.map((row, index) => {
       const centerX = left + groupW * (index + 0.5), x = centerX - barW / 2, y = yAt(row.pendingQty), barHeight = Math.max(0, yAt(0) - y);
       const tip = `${row.label} · 待下发数量：${W.fmtQty(row.pendingQty)}（${row.pendingBatches} 笔待下发）`;
-      return `<rect class="mgmt-bar ov-clickable" data-inv-chart="region" data-inv-click="region" data-inv-region="${W.esc(row.label)}" data-inv-value="${row.pendingQty}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="4" fill="#dc2626" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${row.pendingQty > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(row.pendingQty))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(invShortName(row.label, 12))}</text>`;
+      return `<rect class="mgmt-bar ov-clickable" data-inv-chart="region" data-inv-click="region" data-inv-region="${W.esc(row.label)}" data-inv-value="${row.pendingQty}" x="${x}" y="${y}" width="${barW}" height="${barHeight}" rx="4" fill="#2563eb" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${row.pendingQty > 0 ? `<text class="mgmt-bar-label" x="${centerX}" y="${Math.max(15, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(row.pendingQty))}</text>` : ''}<text class="mgmt-axis-label" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(invShortName(row.label, 12))}</text>`;
     }).join('');
     return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-inv-chart="region" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="img" aria-label="按区域展示待下发数量">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
@@ -1717,7 +1717,7 @@
       const tip = `${item.materialName} · 现有库存：${W.fmtQty(item.stockQty)}（${item.pendingBatches} 笔签收，实收 ${W.fmtQty(item.receivedQty)}，初始下发 ${W.fmtQty(item.dispatchedQty)}）`;
       return `<text class="mgmt-axis-label" x="${left - 10}" y="${y + barH / 2 + 4}" text-anchor="end">${W.esc(invShortName(item.materialName, 18))}</text>
         <rect x="${left}" y="${y}" width="${plotW}" height="${barH}" rx="6" fill="#f1f5f9"/>
-        <rect class="mgmt-bar ov-clickable" data-inv-chart="material" data-inv-click="material" data-inv-material="${W.esc(item.materialId || '')}" data-inv-label="${W.esc(item.materialName)}" data-inv-value="${item.stockQty}" x="${left}" y="${y}" width="${barWidth}" height="${barH}" rx="6" fill="#2563eb" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        <rect class="mgmt-bar ov-clickable" data-inv-chart="material" data-inv-click="material" data-inv-material="${W.esc(item.materialId || '')}" data-inv-label="${W.esc(item.materialName)}" data-inv-value="${item.stockQty}" x="${left}" y="${y}" width="${barWidth}" height="${barH}" rx="6" fill="#16a34a" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
         <text class="mgmt-bar-label" x="${Math.min(left + barWidth + 8, width - 6)}" y="${y + barH / 2 + 4}" text-anchor="start">${W.esc(mgmtCompact(item.stockQty))}</text>`;
     }).join('');
     return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-inv-chart="material" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="按物料展示现有库存数量">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
@@ -4683,7 +4683,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.43服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.44服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

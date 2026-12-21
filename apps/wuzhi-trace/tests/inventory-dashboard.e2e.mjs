@@ -78,10 +78,14 @@ try {
   assert.equal(await page.locator('svg[data-inv-chart="region"]').count(), 1);
   assert.equal(await page.locator('svg[data-inv-chart="material"]').count(), 1);
   assert.equal(await page.locator('svg[data-inv-chart="phase"]').count(), 1);
-  const regionBars = await page.locator('svg[data-inv-chart="region"] rect[data-inv-click="region"]').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invRegion, Number(node.dataset.invValue)])));
+  const regionNodes = page.locator('svg[data-inv-chart="region"] rect[data-inv-click="region"]');
+  const regionBars = await regionNodes.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invRegion, Number(node.dataset.invValue)])));
   assert.deepEqual(regionBars, { OQC: 8, 实验室: 10, 'MP IPQC': 6 });
-  const materialBars = await page.locator('svg[data-inv-chart="material"] rect[data-inv-click="material"]').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invMaterial, Number(node.dataset.invValue)])));
+  assert.deepEqual([...new Set(await regionNodes.evaluateAll(nodes => nodes.map(node => node.getAttribute('fill'))))], ['#2563eb']);
+  const materialNodes = page.locator('svg[data-inv-chart="material"] rect[data-inv-click="material"]');
+  const materialBars = await materialNodes.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invMaterial, Number(node.dataset.invValue)])));
   assert.deepEqual(materialBars, { 'm-d': 10, 'm-b': 8, 'm-a': 6 });
+  assert.deepEqual([...new Set(await materialNodes.evaluateAll(nodes => nodes.map(node => node.getAttribute('fill'))))], ['#16a34a']);
   const phaseBars = await page.locator('svg[data-inv-chart="phase"] rect[data-inv-click="phase"]').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [`${node.dataset.invDept}|${node.dataset.invPhase}`, Number(node.dataset.invValue)])));
   assert.equal(phaseBars['Rel Lab|三期'], 10);
   assert.equal(phaseBars['QC|三期'], 8);
@@ -170,8 +174,10 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-inv-kpi="stockQty"] .v')?.textContent === '18');
   await expectKpis(2, 18, 18, 2);
   assert.equal(await page.evaluate(() => window.WZ.testHooks.invAllRows().some(row => row.materialName === '（已删物料）')), false);
-  const remainingMaterialBars = await page.locator('svg[data-inv-chart="material"] rect[data-inv-click="material"]').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invMaterial, Number(node.dataset.invValue)])));
+  const remainingMaterialNodes = page.locator('svg[data-inv-chart="material"] rect[data-inv-click="material"]');
+  const remainingMaterialBars = await remainingMaterialNodes.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.invMaterial, Number(node.dataset.invValue)])));
   assert.deepEqual(remainingMaterialBars, { 'm-d': 10, 'm-b': 8 });
+  assert.deepEqual([...new Set(await remainingMaterialNodes.evaluateAll(nodes => nodes.map(node => node.getAttribute('fill'))))], ['#16a34a']);
   assert.doesNotMatch(await page.locator('#pane-inventory').textContent(), /（已删物料）|手套/);
   await page.locator('[data-inv-kpi="stockQty"]').click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('现有库存明细'));
@@ -197,7 +203,7 @@ try {
   assert.ok(!afterDeleteExport.regionRows.some(row => row[0] === 'MP IPQC'));
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 库存仪表盘：待下发与现有库存、部门/区域/期别筛选、三组图表、下钻、导出及删除物料后统计同步剔除正常');
+  console.log('PASS 库存仪表盘：待下发蓝色、现有库存绿色，筛选、图表、下钻、导出及删除物料同步均正常');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
