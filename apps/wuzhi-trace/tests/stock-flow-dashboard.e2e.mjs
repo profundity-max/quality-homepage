@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+
+const publicDir = join(import.meta.dirname, '..', 'public');
+const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const server = createServer(async (request, response) => {
+  const pathname = request.url === '/' ? '/index.html' : request.url.split('?')[0];
+  try {
+    const file = await readFile(join(publicDir, decodeURIComponent(pathname)));
+    response.writeHead(200, { 'content-type': contentTypes[extname(pathname)] || 'application/octet-stream' });
+    response.end(file);
+  } catch { response.writeHead(404); response.end(); }
+});
+await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('WZ_ME', JSON.stringify({ name: '武欣雨', username: 'wuxinyu', role: '审核员', memberId: 'm-admin' }));
+    localStorage.setItem('WZ_CLOUD', JSON.stringify({ auto: 0, adminKey: '' }));
+  });
+  await page.goto(origin, { waitUntil: 'networkidle' });
+  const months = await page.evaluate(() => {
+    const W = window.WZ;
+    W.setMe('武欣雨', '审核员');
+    W.SYNC.admin = true;
+    W.SYNC.systemAdmin = true;
+    const shift = (month, offset) => {
+      const [year, value] = month.split('-').map(Number);
+      const date = new Date(Date.UTC(year, value - 1 + offset, 1));
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+    };
+    const current = W.thisMonth();
+    const previous = shift(current, -1);
+    const previous2 = shift(current, -2);
+    const material = (id, code, name, spec, unit) => W.upsert('materials', { id, code, name, spec, unit, category: '耗材', safe: 0 }, `库存流转测试物料 ${name}`);
+    material('m-gloves', 'ADM-001', '手套', 'L码；50双/袋', '盒');
+    material('m-mask', 'ADM-002', '口罩', '50只/盒', '盒');
+    material('m-liquid', 'ADM-003', '洗手液', '500ml/瓶', '瓶');
+    material('m-paper', 'ADM-004', '打印纸', 'A4 70g', '包');
+    material('m-oa', 'OA-001', 'OA测试物料', 'OA规格', '盒');
+    const purchase = (id, mid, qty, date, unit, source = '行政请购') => W.upsert('purchases', {
+      id, mid, qty, date, dept: '品质部', oaRequestUnit: unit, requestSource: source,
+      project: 'Jupiter', projectStage: 'MP', approvalStatus: W.APPROVAL_APPROVED,
+      approvedAt: `${date} 09:00:00`, by: '申请人', approvedBy: '武欣雨'
+    }, `库存流转测试申领 ${id}`);
+    purchase('p-gloves-prev2', 'm-gloves', 8, `${previous2}-02`, 'QC');
+    purchase('p-gloves-prev', 'm-gloves', 5, `${previous}-03`, 'QC');
+    purchase('p-gloves-curr', 'm-gloves', 20, `${current}-03`, 'QC');
+    purchase('p-mask-curr', 'm-mask', 10, `${current}-04`, 'QC');
+    purchase('p-liquid-prev2', 'm-liquid', 7, `${previous2}-03`, '实验室');
+    purchase('p-paper-curr', 'm-paper', 12, `${current}-05`, 'PQE');
+    purchase('p-oa-curr', 'm-oa', 99, `${current}-03`, 'QC', 'OA请购');
+    const arrival = (id, pid, mid, qty, date) => W.upsert('arrivals', { id, pid, mid, arrQty: qty, arrDate: date }, `库存流转测试到货 ${id}`);
+    arrival('a-gloves-prev2', 'p-gloves-prev2', 'm-gloves', 8, `${previous2}-05`);
+    arrival('a-gloves-prev', 'p-gloves-prev', 'm-gloves', 4, `${previous}-05`);
+    arrival('a-gloves-curr', 'p-gloves-curr', 'm-gloves', 1, `${current}-05`);
+    arrival('a-mask-curr', 'p-mask-curr', 'm-mask', 8, `${current}-05`);
+    arrival('a-liquid-prev2', 'p-liquid-prev2', 'm-liquid', 7, `${previous2}-05`);
+    arrival('a-oa-curr', 'p-oa-curr', 'm-oa', 99, `${current}-05`);
+    const receipt = (id, aid, qty, date) => W.upsert('receipts', { id, aid, recvQty: qty, recvBy: '文员', recvAt: `${date} 10:00:00` }, `库存流转测试签收 ${id}`);
+    receipt('r-gloves-prev2', 'a-gloves-prev2', 8, `${previous2}-06`);
+    receipt('r-gloves-prev', 'a-gloves-prev', 4, `${previous}-06`);
+    receipt('r-gloves-curr', 'a-gloves-curr', 1, `${current}-06`);
+    receipt('r-mask-curr', 'a-mask-curr', 8, `${current}-06`);
+    receipt('r-liquid-prev2', 'a-liquid-prev2', 7, `${previous2}-06`);
+    receipt('r-oa-curr', 'a-oa-curr', 99, `${current}-06`);
+    const dispatch = (id, aid, mid, qty, date) => W.upsert('dispatches', { id, aid, mid, parentDept: 'QC', region: 'QC', qty, at: `${date} 11:00:00`, byWho: '文员', claimantName: '张一' }, `库存流转测试下发 ${id}`);
+    dispatch('d-gloves-prev2', 'a-gloves-prev2', 'm-gloves', 2, `${previous2}-10`);
+    dispatch('d-gloves-curr', 'a-gloves-curr', 'm-gloves', 5, `${current}-10`);
+    dispatch('d-mask-curr', 'a-mask-curr', 'm-mask', 8, `${current}-12`);
+    dispatch('d-oa-curr', 'a-oa-curr', 'm-oa', 20, `${current}-12`);
+    W.upsert('signoffs', { id: 's-gloves-curr', did: 'd-gloves-curr', signer: '张一', sigAt: `${current}-11 12:00:00`, sigData: '' }, '库存流转测试领用签字');
+    W.renderAll();
+    return { current, previous, previous2 };
+  });
+
+  await page.locator('button[data-tab="stockflow"]').click();
+  await page.waitForFunction(() => document.querySelector('#sf-stage-month'));
+  const kpi = async key => Number((await page.locator(`[data-sf-kpi="${key}"] .v`).textContent()).replace(/,/g, '').trim());
+  const waitKpi = (key, value) => page.waitForFunction(({ key, value }) => Number((document.querySelector(`[data-sf-kpi="${key}"] .v`)?.textContent || '').replace(/,/g, '').trim()) === value, { key, value });
+  const expectKpis = async (opening, purchase, consumption, consumptionWarn, backlogWarn) => {
+    assert.equal(await kpi('opening'), opening);
+    assert.equal(await kpi('purchase'), purchase);
+    assert.equal(await kpi('consumption'), consumption);
+    assert.equal(await kpi('consumptionWarn'), consumptionWarn);
+    assert.equal(await kpi('backlogWarn'), backlogWarn);
+  };
+  await expectKpis(17, 42, 13, 1, 2);
+  assert.equal(await page.locator('#tabs button').count(), 9);
+  assert.match(await page.locator('#pane-stockflow').textContent(), /行政用品/);
+  assert.ok(!(await page.locator('#pane-stockflow').textContent()).includes('OA测试物料'));
+
+  const monthGroup = page.locator(`[data-sf-month-click="${months.current}"]`);
+  assert.equal(await monthGroup.count(), 1);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-opening')), 17);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-purchase')), 42);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-receipts')), 9);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-consumption')), 13);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-claim')), 5);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-closing')), 13);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-cons-warn')), 1);
+  assert.equal(Number(await monthGroup.getAttribute('data-sf-backlog-warn')), 2);
+  assert.equal(await monthGroup.locator('.sf-stack-opening').getAttribute('fill'), '#16a34a');
+  assert.equal(await monthGroup.locator('.sf-stack-purchase').getAttribute('fill'), '#2563eb');
+  assert.equal(await monthGroup.locator('.sf-bar-consumption').getAttribute('fill'), '#f59e0b');
+  assert.equal(await monthGroup.locator('[data-sf-warning-pop="month"]').count(), 1);
+
+  const qcGroup = page.locator('[data-sf-dept-click="QC"]');
+  const labGroup = page.locator('[data-sf-dept-click="实验室"]');
+  const pqeGroup = page.locator('[data-sf-dept-click="PQE"]');
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-opening')), 10);
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-purchase')), 30);
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-consumption')), 13);
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-closing')), 6);
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-cons-warn')), 1);
+  assert.equal(Number(await qcGroup.getAttribute('data-sf-backlog-warn')), 1);
+  assert.equal(Number(await labGroup.getAttribute('data-sf-closing')), 7);
+  assert.equal(Number(await labGroup.getAttribute('data-sf-backlog-warn')), 1);
+  assert.equal(await labGroup.locator('circle').count(), 1);
+  assert.equal(await labGroup.locator('circle').getAttribute('fill'), '#f59e0b');
+  assert.equal(Number(await pqeGroup.getAttribute('data-sf-purchase')), 12);
+  assert.equal(await page.locator('[data-sf-chart="dept"] rect[data-sf-series="purchase"]').first().getAttribute('fill'), '#2563eb');
+  assert.equal(await page.locator('[data-sf-chart="dept"] rect[data-sf-series="consumption"]').first().getAttribute('fill'), '#f59e0b');
+  assert.equal(await page.locator('[data-sf-chart="dept"] rect[data-sf-series="closing"]').first().getAttribute('fill'), '#16a34a');
+
+  await qcGroup.locator('rect[data-sf-series="purchase"]').click();
+  await page.waitForFunction(() => document.querySelector('#sf-stage-material .sf-material-table'));
+  const glovesRow = page.locator('[data-sf-material-row="m-gloves::QC"]');
+  const maskRow = page.locator('[data-sf-material-row="m-mask::QC"]');
+  assert.equal(await glovesRow.count(), 1);
+  assert.equal(await maskRow.count(), 1);
+  const glovesText = (await glovesRow.textContent()).replace(/\s+/g, ' ');
+  assert.match(glovesText, /10/);
+  assert.match(glovesText, /20/);
+  assert.match(glovesText, /库存积压/);
+  const maskText = (await maskRow.textContent()).replace(/\s+/g, ' ');
+  assert.match(maskText, /消耗异常/);
+  assert.equal(await page.locator('[data-sf-export="material"]').count(), 1);
+  assert.equal(await page.locator('[data-sf-export="month"]').count(), 1);
+  assert.equal(await page.locator('[data-sf-export="dept"]').count(), 1);
+
+  await glovesRow.click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('手套 · 库存明细'));
+  const glovesModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(glovesModal, /库存积压/);
+  assert.match(glovesModal, /库存结余 6 > 领用 5 × 1\.15（超出比例 20\.0%）/);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  await maskRow.locator('[data-sf-warning-kind="consumption"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('口罩 · 库存明细'));
+  const maskModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(maskModal, /消耗异常/);
+  assert.match(maskModal, /当月消耗 8 大于领用 0/);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  if (process.env.STOCKFLOW_SHOT_DIR) {
+    await mkdir(process.env.STOCKFLOW_SHOT_DIR, { recursive: true });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: join(process.env.STOCKFLOW_SHOT_DIR, 'stockflow-dashboard.png'), fullPage: true });
+  }
+
+  await page.locator('[data-sf-kpi="consumptionWarn"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('消耗异常预警明细'));
+  const consumptionWarnings = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(consumptionWarnings, /口罩/);
+  assert.match(consumptionWarnings, /当月消耗 8 大于领用 0/);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  await page.locator('[data-sf-kpi="backlogWarn"]').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('库存积压预警明细'));
+  const backlogWarnings = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(backlogWarnings, /手套/);
+  assert.match(backlogWarnings, /洗手液/);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  await page.locator('#sfWarnPct').fill('25');
+  await page.locator('#sfWarnPct').dispatchEvent('change');
+  await waitKpi('backlogWarn', 1);
+  assert.equal(await kpi('consumptionWarn'), 1);
+  await page.locator('#sfWarnPct').fill('15');
+  await page.locator('#sfWarnPct').dispatchEvent('change');
+  await waitKpi('backlogWarn', 2);
+
+  await page.locator('#sfStart').fill(months.previous);
+  await page.locator('#sfStart').dispatchEvent('change');
+  await page.waitForFunction(previous => document.querySelectorAll('[data-sf-month-click]').length === 2 && document.querySelector(`[data-sf-month-click="${previous}"]`), months.previous);
+  await expectKpis(13, 47, 13, 1, 4);
+  const previousGroup = page.locator(`[data-sf-month-click="${months.previous}"]`);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-opening')), 13);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-purchase')), 5);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-receipts')), 4);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-consumption')), 0);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-closing')), 17);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-cons-warn')), 0);
+  assert.equal(Number(await previousGroup.getAttribute('data-sf-backlog-warn')), 2);
+
+  await previousGroup.locator('.sf-stack-opening').click();
+  await waitKpi('opening', 13);
+  await waitKpi('purchase', 5);
+  await expectKpis(13, 5, 0, 0, 2);
+  assert.match(await page.locator('.sf-stage-bar').textContent(), new RegExp(months.previous));
+  assert.equal(Number(await page.locator('[data-sf-dept-click="QC"]').getAttribute('data-sf-closing')), 10);
+  assert.equal(Number(await page.locator('[data-sf-dept-click="QC"]').getAttribute('data-sf-backlog-warn')), 1);
+  assert.equal(Number(await page.locator('[data-sf-dept-click="实验室"]').getAttribute('data-sf-closing')), 7);
+  assert.equal(await page.locator('[data-sf-dept-click="PQE"]').count(), 0);
+  await page.locator('[data-sf-back="month"]').click();
+  await waitKpi('purchase', 47);
+  await expectKpis(13, 47, 13, 1, 4);
+
+  await page.locator('[data-sf-month-click="' + months.current + '"] .sf-stack-opening').click();
+  await waitKpi('opening', 17);
+  await expectKpis(17, 42, 13, 1, 2);
+  await page.locator('[data-sf-back="month"]').click();
+  await page.locator('[data-sf-range="month"]').click();
+  await waitKpi('purchase', 42);
+  await expectKpis(17, 42, 13, 1, 2);
+
+  await page.locator('[data-sf-dept-chip="QC"]').click();
+  await waitKpi('purchase', 30);
+  await expectKpis(10, 30, 13, 1, 1);
+  await page.locator('[data-sf-dept-chip=""]').click();
+  await waitKpi('purchase', 42);
+  await expectKpis(17, 42, 13, 1, 2);
+
+  const exportPromise = page.waitForEvent('download');
+  await page.locator('#sfExportAll').click();
+  const download = await exportPromise;
+  assert.match(download.suggestedFilename(), /申购库存仪表盘_全部_/);
+  const bytes = await readFile(await download.path());
+  const exported = await page.evaluate(async base64 => {
+    const binary = atob(base64); const buf = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) buf[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(buf);
+    return { names: Object.keys(sheets), overview: sheets['概览'], months: sheets['月度汇总'], depts: sheets['部门汇总'], materials: sheets['物料明细'], warnings: sheets['预警明细'] };
+  }, bytes.toString('base64'));
+  for (const name of ['概览', '月度汇总', '部门汇总', '物料明细', '预警明细']) assert.ok(exported.names.includes(name), name);
+  assert.ok(exported.overview.some(row => row.includes('申购库存仪表盘（行政用品）')));
+  const currentMonthExport = exported.months.find(row => row[0] === months.current);
+  assert.ok(currentMonthExport, '导出缺少当前月份');
+  assert.equal(Number(currentMonthExport[1]), 17);
+  assert.equal(Number(currentMonthExport[2]), 42);
+  assert.equal(Number(currentMonthExport[6]), 13);
+  assert.equal(exported.depts.length, 4);
+  assert.equal(exported.materials.length, 5);
+  assert.ok(!exported.materials.some(row => row.includes('OA测试物料')));
+  assert.ok(exported.warnings.length >= 4);
+  assert.ok(exported.warnings.some(row => row.includes('口罩') && row.includes('消耗异常')));
+
+  await page.evaluate(() => {
+    const start = document.querySelector('#sfStart');
+    const end = document.querySelector('#sfEnd');
+    start.value = '2000-01';
+    end.value = '2000-01';
+    end.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.querySelector('#sf-stage-month .mgmt-chart-empty'));
+  await expectKpis(0, 0, 0, 0, 0);
+  assert.match(await page.locator('#sf-stage-month').textContent(), /暂无行政用品库存流转数据/);
+
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS 行政用品申购库存仪表盘：实物流水口径、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
+} finally {
+  await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}
