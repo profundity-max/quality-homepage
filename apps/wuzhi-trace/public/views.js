@@ -1,12 +1,19 @@
-/* 物资申领与消耗追溯 V1.2.47 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.48 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
+  const SF_WARN_CFG_VERSION = 2;
   let sfSavedWarnPct = 15;
-  try { const sfCfg = JSON.parse(localStorage.getItem('WZ_STOCK_FLOW_CFG') || 'null'); if (sfCfg && Number.isFinite(Number(sfCfg.warnPct))) sfSavedWarnPct = Math.max(0, Math.min(100, Number(sfCfg.warnPct))); } catch (e) { }
+  try {
+    const sfCfg = JSON.parse(localStorage.getItem('WZ_STOCK_FLOW_CFG') || 'null');
+    if (sfCfg && Number(sfCfg.version) === SF_WARN_CFG_VERSION && Number.isFinite(Number(sfCfg.warnPct))) {
+      sfSavedWarnPct = Math.max(0, Math.min(100, Number(sfCfg.warnPct)));
+    } else
+      localStorage.setItem('WZ_STOCK_FLOW_CFG', JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: 15 }));
+  } catch (e) { }
   const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
-  let curTab = 'overview';
+  let curTab = 'stockflow';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
     return Object.entries(sheets || {}).filter(([name]) => !(meta && meta.sheets && meta.sheets[name] && meta.sheets[name].hidden));
@@ -94,9 +101,9 @@
   }
 
   /* ---------------- 页签切换 ---------------- */
-  const VISIBLE_TABS = ['overview', 'stockflow', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
+  const VISIBLE_TABS = ['stockflow', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
   function switchTab(t) {
-    const target = VISIBLE_TABS.includes(t) ? t : 'overview';
+    const target = VISIBLE_TABS.includes(t) ? t : 'stockflow';
     curTab = target;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.tab === target));
     document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('act', p.id === 'pane-' + target));
@@ -868,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.47 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.48 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1947,7 +1954,7 @@
     danger: '#dc2626',
     backlog: '#f59e0b'
   };
-  const SF_DEPARTMENT_ORDER = ['QC', ...MGMT_SUB_DEPARTMENTS];
+  const SF_DEPARTMENT_ORDER = ['QC', 'MP IPQC', 'NPI IPQC', 'OQC', 'Rel Lab', '二期实验室', '三期实验室', '实验室', 'Metrology Lab', '二期量测室', '三期量测室', '量测室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室'];
   const SF_DEPT_SERIES = [
     { key: 'purchase', label: '请购量', color: SF_COLORS.purchase },
     { key: 'closing', label: '结余', color: SF_COLORS.opening },
@@ -1964,6 +1971,20 @@
   }
 
   function sfPurchaseDept(purchase) {
+    const raw = String((purchase && (purchase.oaRequestUnit || purchase.areaStation)) || '').trim();
+    if (raw) {
+      const compact = raw.replace(/\s+/g, '');
+      if (/量测室|metrologylab/i.test(compact)) {
+        if (/二期/.test(compact)) return '二期量测室';
+        if (/三期/.test(compact)) return '三期量测室';
+        return '量测室';
+      }
+      if (/实验室|rellab/i.test(compact)) {
+        if (/二期/.test(compact)) return '二期实验室';
+        if (/三期/.test(compact)) return '三期实验室';
+        return '实验室';
+      }
+    }
     const dept = mgmtPurchaseSubDept(purchase);
     return dept && dept !== '未分配下级部门' ? dept : '未分配部门';
   }
@@ -1987,6 +2008,7 @@
       const material = materials.get(materialId);
       if (!material) return null;
       const normalizedDept = dept || '未分配部门';
+      const topDept = normalizedDept === '未分配部门' ? '' : mgmtResolvedTopDept(normalizedDept, '');
       const key = `${materialId}::${normalizedDept}`;
       if (!groups.has(key)) {
         groups.set(key, {
@@ -1997,6 +2019,7 @@
           materialSpec: material.spec || '',
           unit: material.unit || '',
           dept: normalizedDept,
+          topDept,
           purchases: [],
           receipts: [],
           dispatches: []
@@ -2097,7 +2120,7 @@
 
   function sfComputeFlow(base, filters, warnPct) {
     const selected = new Set(Array.isArray(filters.depts) ? filters.depts : []);
-    const groups = base.groups.filter(group => !selected.size || selected.has(group.dept));
+    const groups = base.groups.filter(group => !selected.size || selected.has(group.dept) || (group.topDept && selected.has(group.topDept)));
     const months = dashMonths(filters.start, filters.end);
     const monthMap = new Map(months.map(month => [month, sfNewBucket(month, '')]));
     const deptMonthMap = new Map();
@@ -2401,16 +2424,10 @@
     return `${sfWarningTypeLabel(options.kind || '')} · ${options.dept || '全部部门'}`;
   }
 
-  function sfWarningDots(centerX, consumptionCount, backlogCount, tipText) {
-    if (!consumptionCount && !backlogCount) return '';
-    const both = consumptionCount > 0 && backlogCount > 0;
-    const redX = both ? centerX - 6 : centerX;
-    const yellowX = both ? centerX + 6 : centerX;
-    const dots = [
-      consumptionCount > 0 ? `<circle class="sf-warning-dot" data-sf-warn-kind="consumption" cx="${redX}" cy="31" r="4" fill="${SF_COLORS.danger}"/>` : '',
-      backlogCount > 0 ? `<circle class="sf-warning-dot" data-sf-warn-kind="backlog" cx="${yellowX}" cy="31" r="4" fill="${SF_COLORS.backlog}"/>` : ''
-    ].join('');
-    return `<g class="sf-clickable" data-sf-warning-jump="1" data-mgmt-tip="${W.esc(tipText)}"><title>${W.esc(tipText)}</title>${dots}</g>`;
+  function sfWarningDots(centerX, consumptionCount, label) {
+    if (!consumptionCount) return '';
+    const tip = `${label ? `${label} · ` : ''}消耗异常 ${consumptionCount} 条，点击查看预警区`;
+    return `<g class="sf-clickable" data-sf-warning-jump="1" data-sf-warn-kind="consumption" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title><circle class="sf-warning-dot" data-sf-warn-kind="consumption" cx="${centerX}" cy="31" r="4" fill="${SF_COLORS.danger}"/></g>`;
   }
 
   function sfMonthChart(rows, selectedMonth, warnings) {
@@ -2443,7 +2460,7 @@
       const consumptionLabel = consumption > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW + gap + barW / 2}" y="${Math.max(17, consumptionY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(consumption))}</text>` : '';
       const openingLabel = openingH >= 20 && opening > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${openingY + openingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(opening))}</text>` : '';
       const purchaseLabel = purchaseH >= 20 && purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>` : '';
-      const warningDots = sfWarningDots(centerX, row.consumptionWarningCount, row.backlogWarningCount, `${row.month} · ${warningText}`);
+      const warningDots = sfWarningDots(centerX, row.consumptionWarningCount, row.month);
       return `<g class="sf-month-group sf-clickable ${selectedMonth === row.month ? 'sf-selected' : ''}" data-sf-month-click="${W.esc(row.month)}" data-sf-month="${W.esc(row.month)}" data-sf-opening="${row.opening}" data-sf-purchase="${row.purchase}" data-sf-receipts="${row.receipts}" data-sf-consumption="${row.consumption}" data-sf-claim="${row.claim}" data-sf-closing="${row.closing}" data-sf-cons-warn="${row.consumptionWarningCount}" data-sf-backlog-warn="${row.backlogWarningCount}">
         ${warningDots}
         <rect class="mgmt-bar sf-stack-opening" data-sf-series="opening" x="${xStart}" y="${openingY}" width="${barW}" height="${openingH}" rx="3" fill="${SF_COLORS.opening}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
@@ -2489,7 +2506,7 @@
       const purchaseLabel = purchaseH >= 20 && purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>` : '';
       const closingLabel = closingH >= 20 && closing > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${closingY + closingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(closing))}</text>` : '';
       const consumptionLabel = consumption > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW + gap + barW / 2}" y="${Math.max(17, consumptionY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(consumption))}</text>` : '';
-      const warningDots = sfWarningDots(centerX, row.consumptionWarningCount, row.backlogWarningCount, `${label} · ${warningText}`);
+      const warningDots = sfWarningDots(centerX, row.consumptionWarningCount, label);
       const clickAttr = isMaterial ? `data-sf-material-click="${W.esc(row.key)}"` : `data-sf-dept-click="${W.esc(row.dept)}"`;
       const groupClass = isMaterial ? 'sf-material-group' : 'sf-dept-group';
       const chartLabel = invShortName(label, isMaterial ? 24 : 12);
@@ -2606,7 +2623,7 @@
     const xAt = index => points.length <= 1 ? left + plotW / 2 : left + index * plotW / (points.length - 1);
     const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(Number(value.toFixed(2)))}</text>`).join('');
     const thresholdY = yAt(threshold);
-    const thresholdLine = `<line class="sf-threshold-line" x1="${left}" y1="${thresholdY}" x2="${width - right}" y2="${thresholdY}" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="6 4"/><text x="${width - right}" y="${Math.max(14, thresholdY - 7)}" text-anchor="end" class="mgmt-axis-label" style="fill:#b45309;font-weight:700">阈值 ${threshold.toFixed(2)}</text>`;
+    const thresholdLine = `<line class="sf-threshold-line" x1="${left}" y1="${thresholdY}" x2="${width - right}" y2="${thresholdY}" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="6 4"/><text x="${width - right}" y="${Math.max(14, thresholdY - 7)}" text-anchor="end" class="mgmt-axis-label" style="fill:#b45309;font-weight:700">阈值 ${threshold.toFixed(2)}（${W.esc(W.fmtQty(warnPct))}%）</text>`;
     const segments = [];
     for (let index = 1; index < finite.length; index += 1) {
       const a = finite[index - 1], b = finite[index];
@@ -2785,7 +2802,7 @@
     const materialRows = sfRangeMaterialRows(flow, start, end, '');
     const warningRows = sfFilterWarningRows(flow.warnings, { start, end, kind: filters.warnType || '', dept: filters.warnDept || '', materialId: filters.warnMaterialId || '' });
     const overviewRows = [
-      ['申购库存仪表盘（行政用品）'],
+      ['总仪表盘（行政用品）'],
       ['统计期间', sfPeriodText(start, end)],
       ['部门', filters.depts && filters.depts.length ? filters.depts.join('、') : '全部部门'],
       ['积压阈值', `${sfWarnPct()}%`],
@@ -2838,10 +2855,10 @@
     const names = scope === 'all' ? allSheets : scope === 'month' ? [allSheets[0], allSheets[1], allSheets[4]] : scope === 'dept' ? [allSheets[0], allSheets[2], allSheets[4]] : scope === 'material' ? [allSheets[0], allSheets[3], allSheets[4]] : [allSheets[0], allSheets[4]];
     try {
       const bytes = await W.xlsxBuild(names);
-      W.downloadBlob(bytes, `申购库存仪表盘_${scopeNames[scope] || '全部'}_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'stockflow', '', `导出行政用品申购库存仪表盘（${scopeNames[scope] || '全部'}，${sfPeriodText(start, end)}，部门：${filters.depts && filters.depts.length ? filters.depts.join('、') : '全部'}）`);
+      W.downloadBlob(bytes, `总仪表盘_${scopeNames[scope] || '全部'}_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      W.logOp('导出', 'stockflow', '', `导出行政用品总仪表盘（${scopeNames[scope] || '全部'}，${sfPeriodText(start, end)}，部门：${filters.depts && filters.depts.length ? filters.depts.join('、') : '全部'}）`);
       W.saveState();
-      W.toast('申购库存仪表盘明细已导出');
+      W.toast('总仪表盘明细已导出');
     } catch (error) { W.toast('导出失败：' + error.message); }
   }
 
@@ -2853,7 +2870,8 @@
     if (FILTER.sfEnd < FILTER.sfStart) FILTER.sfEnd = FILTER.sfStart;
     FILTER.sfWarnPct = sfWarnPct();
     const base = sfBuildBase();
-    const allDepts = sfOrderedDepartments([...new Set(base.groups.map(group => group.dept))]);
+    const configuredRegions = Array.isArray(W.REGIONS) ? W.REGIONS.map(id => W.REGION_LABEL[id] || id) : [];
+    const allDepts = sfOrderedDepartments([...new Set([...SF_DEPARTMENT_ORDER, ...configuredRegions, ...base.groups.map(group => group.dept)])]);
     const savedDepts = Array.isArray(FILTER.sfDepts) ? FILTER.sfDepts : [];
     FILTER.sfDepts = [...new Set(savedDepts.map(value => String(value || '').trim()).filter(value => value && allDepts.includes(value)))];
     const filters = { start: FILTER.sfStart, end: FILTER.sfEnd, depts: FILTER.sfDepts.slice() };
@@ -2911,7 +2929,7 @@
     pane.innerHTML = `
       <div class="card mgmt-filter-card sf-filter-card">
         <div class="mgmt-filter-head">
-          <div><h3>申购库存仪表盘 <span class="tag blue">行政用品</span></h3><span class="muted">当前仅统计行政用品 · OA耗材暂未开放 · 数量口径</span></div>
+          <div><h3>总仪表盘 <span class="tag blue">行政用品</span></h3><span class="muted">按月份、部门、物料查看申领消耗与库存流转 · 当前仅统计行政用品 · 数量口径</span></div>
           <div class="ov-head-actions"><span class="mgmt-period-badge">统计区间 ${W.esc(sfPeriodText(filters.start, filters.end))} · 阈值 ${sfWarnPct()}%</span><button type="button" class="btn sm" id="sfExportAll">导出全部明细</button></div>
         </div>
         <div class="mgmt-filter-bar">
@@ -2954,7 +2972,7 @@
       </div>
       <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-dept">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总 <span class="muted">${W.esc(FILTER.sfDrillMonth ? FILTER.sfDrillMonth : rangeText)} · 点击部门柱进入物料明细</span></h3>${deptLegend}<span class="sf-chart-caption">请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 红点=消耗异常 · 黄点=积压预警</span></div>
+          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总 <span class="muted">${W.esc(FILTER.sfDrillMonth ? FILTER.sfDrillMonth : rangeText)} · 点击部门柱进入物料明细</span></h3>${deptLegend}<span class="sf-chart-caption">请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 红点=消耗异常 · 积压预警见下方预警图表区</span></div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="dept">查看明细</button><button type="button" class="btn sm" data-sf-export="dept">导出明细</button></div>
         </div>
         ${deptChart}
@@ -2973,7 +2991,7 @@
             <div class="sf-warning-rule-line">
               <span class="tag red">消耗异常</span> 当月消耗 &gt; 领用
               <span class="sf-rule-sep">·</span>
-              <span class="tag yellow">库存积压</span> 库存结余 &gt; 领用 × ${warningThreshold.toFixed(2)}（阈值 ${sfWarnPct()}% 可配置）
+              <span class="tag yellow">库存积压</span> 库存结余 &gt; 领用 × ${warningThreshold.toFixed(2)}（阈值 ${W.fmtQty(sfWarnPct())}% 可配置）
             </div>
           </div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warnings-view>查看预警明细</button><button type="button" class="btn sm" data-sf-warnings-export>导出预警明细</button></div>
@@ -2999,8 +3017,8 @@
           <div class="sf-warning-chart-card">
             <div class="sf-stage-head">
               <div>
-                <h3><span class="sf-stage-tag warn">预警 B</span> 库存积压趋势图 <span class="muted">库存/领用比 · 阈值 ${warningThreshold.toFixed(2)}</span></h3>
-                <div class="mgmt-chart-legend"><span><i class="mgmt-legend-line" style="background:#2563eb"></i>库存/领用比</span><span><i class="mgmt-legend-line" style="background:#f59e0b"></i>阈值参考线 ${warningThreshold.toFixed(2)}</span></div>
+                <h3><span class="sf-stage-tag warn">预警 B</span> 库存积压趋势图 <span class="muted">库存/领用比 · 阈值 ${warningThreshold.toFixed(2)}（${W.fmtQty(sfWarnPct())}%）</span></h3>
+                <div class="mgmt-chart-legend"><span><i class="mgmt-legend-line" style="background:#2563eb"></i>库存/领用比</span><span><i class="mgmt-legend-line" style="background:#f59e0b"></i>阈值参考线 ${warningThreshold.toFixed(2)}（${W.fmtQty(sfWarnPct())}%）</span></div>
                 <span class="sf-chart-caption">按顶部所选月份区间展示；线以上点/区间标黄，无领用月份用菱形提示</span>
               </div>
             </div>
@@ -3040,7 +3058,7 @@
     $('#sfWarnPct').onchange = () => {
       const raw = Number($('#sfWarnPct').value);
       FILTER.sfWarnPct = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 15;
-      try { localStorage.setItem(SF_WARN_KEY, JSON.stringify({ warnPct: FILTER.sfWarnPct })); } catch (e) { }
+      try { localStorage.setItem(SF_WARN_KEY, JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: FILTER.sfWarnPct })); } catch (e) { }
       W.renderAll();
     };
     pane.querySelectorAll('[data-sf-range]').forEach(button => button.onclick = () => {
@@ -5931,7 +5949,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.47服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.48服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -6797,7 +6815,6 @@
       if (!W.me().name) ensureIdentity();
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
-        case 'overview': renderOverviewDashboard(); break;
         case 'stockflow': renderStockFlowDashboard(); break;
         case 'inventory': renderInventoryDashboard(); break;
         case 'materials': renderMaterials(); break;
@@ -6850,5 +6867,5 @@
     ovDepartmentRows,
     ovTrendPoints
   });
-  switchTab(VISIBLE_TABS.includes(initial) ? initial : 'overview');
+  switchTab(VISIBLE_TABS.includes(initial) ? initial : 'stockflow');
 })();

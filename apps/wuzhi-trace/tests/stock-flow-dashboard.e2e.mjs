@@ -25,6 +25,7 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem('WZ_ME', JSON.stringify({ name: '武欣雨', username: 'wuxinyu', role: '审核员', memberId: 'm-admin' }));
     localStorage.setItem('WZ_CLOUD', JSON.stringify({ auto: 0, adminKey: '' }));
+    localStorage.setItem('WZ_STOCK_FLOW_CFG', JSON.stringify({ warnPct: 35 }));
   });
   await page.goto(origin, { waitUntil: 'networkidle' });
   const months = await page.evaluate(() => {
@@ -94,9 +95,21 @@ try {
     assert.equal(await kpi('backlogWarn'), backlogWarn);
   };
   await expectKpis(17, 42, 13, 1, 2);
-  assert.equal(await page.locator('#tabs button').count(), 9);
+  assert.equal(await page.locator('#tabs button').count(), 8);
+  assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
+  assert.equal(await page.locator('#tabs [data-tab="overview"]').count(), 0);
+  assert.equal(await page.locator('#pane-overview').count(), 0);
+  assert.match(await page.locator('#tabs [data-tab="stockflow"]').textContent(), /总仪表盘/);
+  assert.match(await page.locator('#pane-stockflow').textContent(), /总仪表盘/);
   assert.match(await page.locator('#pane-stockflow').textContent(), /行政用品/);
   assert.ok(!(await page.locator('#pane-stockflow').textContent()).includes('OA测试物料'));
+  assert.equal(await page.locator('#sfWarnPct').inputValue(), '15');
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.15（15%）/);
+  const allDeptChipTexts = await page.locator('#pane-stockflow [data-sf-dept-chip]').allTextContents();
+  for (const dept of ['QC', 'MP IPQC', 'NPI IPQC', 'OQC', 'Rel Lab', '二期实验室', '三期实验室', '实验室', 'Metrology Lab', '二期量测室', '三期量测室', '量测室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室']) {
+    assert.ok(allDeptChipTexts.map(text => text.trim()).includes(dept), `缺少部门筛选项：${dept}`);
+  }
 
   const monthGroup = page.locator(`[data-sf-month-click="${months.current}"]`);
   assert.equal(await monthGroup.count(), 1);
@@ -113,9 +126,9 @@ try {
   assert.equal(await monthGroup.locator('.sf-bar-consumption').getAttribute('fill'), '#f59e0b');
   assert.equal(await monthGroup.locator('[data-sf-warning-jump]').count(), 1);
   assert.equal(await monthGroup.locator('circle[r="10"]').count(), 0);
-  assert.equal(await monthGroup.locator('.sf-warning-dot').count(), 2);
+  assert.equal(await monthGroup.locator('.sf-warning-dot').count(), 1);
   assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="consumption"]').getAttribute('fill'), '#dc2626');
-  assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="backlog"]').getAttribute('fill'), '#f59e0b');
+  assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="backlog"]').count(), 0);
 
   const qcGroup = page.locator('[data-sf-dept-click="QC"]');
   const labGroup = page.locator('[data-sf-dept-click="实验室"]');
@@ -126,10 +139,12 @@ try {
   assert.equal(Number(await qcGroup.getAttribute('data-sf-closing')), 6);
   assert.equal(Number(await qcGroup.getAttribute('data-sf-cons-warn')), 1);
   assert.equal(Number(await qcGroup.getAttribute('data-sf-backlog-warn')), 1);
+  assert.equal(await qcGroup.locator('.sf-warning-dot').count(), 1);
+  assert.equal(await qcGroup.locator('.sf-warning-dot[data-sf-warn-kind="backlog"]').count(), 0);
+  assert.equal(await qcGroup.locator('.sf-warning-dot').getAttribute('fill'), '#dc2626');
   assert.equal(Number(await labGroup.getAttribute('data-sf-closing')), 7);
   assert.equal(Number(await labGroup.getAttribute('data-sf-backlog-warn')), 1);
-  assert.equal(await labGroup.locator('.sf-warning-dot').count(), 1);
-  assert.equal(await labGroup.locator('.sf-warning-dot').getAttribute('fill'), '#f59e0b');
+  assert.equal(await labGroup.locator('.sf-warning-dot').count(), 0);
   assert.equal(await page.locator('#sf-stage-month circle[r="10"], #sf-stage-dept circle[r="10"]').count(), 0);
   assert.equal(Number(await pqeGroup.getAttribute('data-sf-purchase')), 12);
   assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-purchase').first().getAttribute('fill'), '#2563eb');
@@ -247,7 +262,7 @@ try {
   const warningExportPromise = page.waitForEvent('download');
   await page.locator('#sf-warning-section [data-sf-warnings-export]').click();
   const warningDownload = await warningExportPromise;
-  assert.match(warningDownload.suggestedFilename(), /申购库存仪表盘_预警_/);
+  assert.match(warningDownload.suggestedFilename(), /总仪表盘_预警_/);
   const warningBytes = await readFile(await warningDownload.path());
   const warningExportRows = await page.evaluate(async base64 => {
     const binary = atob(base64); const buf = new Uint8Array(binary.length);
@@ -294,10 +309,13 @@ try {
   await waitKpi('backlogWarn', 1);
   assert.equal(await kpi('consumptionWarn'), 1);
   assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.25');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.25（25%）/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('WZ_STOCK_FLOW_CFG') || '{}').version), 2);
   await page.locator('#sfWarnPct').fill('15');
   await page.locator('#sfWarnPct').dispatchEvent('change');
   await waitKpi('backlogWarn', 2);
   assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.15（15%）/);
 
   await page.locator('#sfStart').fill(months.previous);
   await page.locator('#sfStart').dispatchEvent('change');
@@ -340,10 +358,17 @@ try {
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);
 
+  await page.locator('[data-sf-dept-chip="Rel Lab"]').click();
+  await waitKpi('opening', 7);
+  await expectKpis(7, 0, 0, 0, 1);
+  await page.locator('[data-sf-dept-chip=""]').click();
+  await waitKpi('purchase', 42);
+  await expectKpis(17, 42, 13, 1, 2);
+
   const exportPromise = page.waitForEvent('download');
   await page.locator('#sfExportAll').click();
   const download = await exportPromise;
-  assert.match(download.suggestedFilename(), /申购库存仪表盘_全部_/);
+  assert.match(download.suggestedFilename(), /总仪表盘_全部_/);
   const bytes = await readFile(await download.path());
   const exported = await page.evaluate(async base64 => {
     const binary = atob(base64); const buf = new Uint8Array(binary.length);
@@ -352,7 +377,7 @@ try {
     return { names: Object.keys(sheets), overview: sheets['概览'], months: sheets['月度汇总'], depts: sheets['部门汇总'], materials: sheets['物料明细'], warnings: sheets['预警明细'] };
   }, bytes.toString('base64'));
   for (const name of ['概览', '月度汇总', '部门汇总', '物料明细', '预警明细']) assert.ok(exported.names.includes(name), name);
-  assert.ok(exported.overview.some(row => row.includes('申购库存仪表盘（行政用品）')));
+  assert.ok(exported.overview.some(row => row.includes('总仪表盘（行政用品）')));
   const currentMonthExport = exported.months.find(row => row[0] === months.current);
   assert.ok(currentMonthExport, '导出缺少当前月份');
   assert.equal(Number(currentMonthExport[1]), 17);
@@ -380,7 +405,7 @@ try {
   assert.match(await page.locator('#sf-warning-section').textContent(), /当前条件下暂无预警明细/);
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 行政用品申购库存仪表盘：实物流水口径、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
+  console.log('PASS 总仪表盘：实物流水口径、全量部门筛选、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

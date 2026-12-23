@@ -22,10 +22,10 @@ test("物资追溯应用只接受品集签名入口并在 SSO 后加载", async 
   const application = await popupPromise;
   await application.waitForLoadState("domcontentloaded");
 
-  await expect(application).toHaveURL(/\/wz\/#tab=overview$/);
+  await expect(application).toHaveURL(/\/wz\/#tab=stockflow$/);
   await expect(
     application.getByRole("heading", {
-      name: "物资申领与消耗追溯 V1.2.47",
+      name: "物资申领与消耗追溯 V1.2.48",
     }),
   ).toBeVisible();
   await expect(application.locator("#meName")).toHaveText(
