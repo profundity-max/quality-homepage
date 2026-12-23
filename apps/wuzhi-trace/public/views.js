@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.52 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.53 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -875,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.52 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.53 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -2554,7 +2554,7 @@
       const tip = `${label} · 期初结余 ${W.fmtQty(row.opening)} · 请购量 ${W.fmtQty(row.purchase)} · 实收 ${W.fmtQty(row.receipts)} · 消耗量 ${W.fmtQty(row.consumption)} · 领用 ${W.fmtQty(row.claim)} · 期末结余 ${W.fmtQty(row.closing)}${warningText ? ' · ' + warningText : ''}`;
       const total = purchase + closing;
       const materialValues = isMaterial
-        ? `<text class="mgmt-bar-label sf-material-values" x="${centerX}" y="${Math.max(16, Math.min(purchaseY, closingY) - 9)}" text-anchor="middle"><tspan fill="${SF_COLORS.purchase}">请购 ${W.esc(W.fmtQty(purchase))}</tspan><tspan fill="#94a3b8"> · </tspan><tspan fill="${SF_COLORS.opening}">结余 ${W.esc(W.fmtQty(closing))}</tspan><tspan fill="#94a3b8"> · </tspan><tspan fill="${SF_COLORS.consumption}">消耗 ${W.esc(W.fmtQty(consumption))}</tspan></text>`
+        ? `<text class="mgmt-bar-label sf-material-values" x="${centerX}" y="${Math.max(16, Math.min(purchaseY, closingY) - 9)}" text-anchor="middle"><tspan fill="${SF_COLORS.purchase}">${W.esc(W.fmtQty(purchase))}</tspan><tspan fill="#94a3b8"> · </tspan><tspan fill="${SF_COLORS.opening}">${W.esc(W.fmtQty(closing))}</tspan><tspan fill="#94a3b8"> · </tspan><tspan fill="${SF_COLORS.consumption}">${W.esc(W.fmtQty(consumption))}</tspan></text>`
         : '';
       const stackLabel = !isMaterial && total > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, closingY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : '';
       const purchaseLabel = !isMaterial && purchaseH >= 20 && purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>` : '';
@@ -6033,7 +6033,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.52服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.53服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

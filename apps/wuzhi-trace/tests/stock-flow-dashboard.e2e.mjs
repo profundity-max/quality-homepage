@@ -222,8 +222,8 @@ try {
   assert.equal(await glovesGroup.locator('.sf-stack-purchase').getAttribute('fill'), '#2563eb');
   assert.equal(await glovesGroup.locator('.sf-stack-closing').getAttribute('fill'), '#16a34a');
   assert.equal(await glovesGroup.locator('.sf-bar-consumption').getAttribute('fill'), '#f59e0b');
-  assert.equal((await glovesGroup.locator('.sf-material-values').textContent()).replace(/\s+/g, ' ').trim(), '请购 20 · 结余 6 · 消耗 5');
-  assert.equal((await maskGroup.locator('.sf-material-values').textContent()).replace(/\s+/g, ' ').trim(), '请购 10 · 结余 0 · 消耗 8');
+  assert.equal((await glovesGroup.locator('.sf-material-values').textContent()).replace(/\s+/g, ' ').trim(), '20 · 6 · 5');
+  assert.equal((await maskGroup.locator('.sf-material-values').textContent()).replace(/\s+/g, ' ').trim(), '10 · 0 · 8');
   assert.equal(await glovesGroup.locator('.mgmt-bar-label').count(), 1);
   assert.equal(await maskGroup.locator('.mgmt-bar-label').count(), 1);
   const glovesPurchaseBox = await glovesGroup.locator('.sf-stack-purchase').boundingBox();
