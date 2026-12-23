@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.45 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.46 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -868,7 +868,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.45 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.46 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1950,8 +1950,8 @@
   const SF_DEPARTMENT_ORDER = ['QC', ...MGMT_SUB_DEPARTMENTS];
   const SF_DEPT_SERIES = [
     { key: 'purchase', label: '请购量', color: SF_COLORS.purchase },
-    { key: 'consumption', label: '消耗量', color: SF_COLORS.consumption },
-    { key: 'closing', label: '结余', color: SF_COLORS.opening }
+    { key: 'closing', label: '结余', color: SF_COLORS.opening },
+    { key: 'consumption', label: '消耗量', color: SF_COLORS.consumption }
   ];
 
   function sfWarnPct() {
@@ -2295,6 +2295,8 @@
         claimCount: claimCountValue,
         consumptionWarning: reasons.some(reason => reason.kind === 'consumption'),
         backlogWarning: reasons.some(reason => reason.kind === 'backlog'),
+        consumptionWarningCount: reasons.filter(reason => reason.kind === 'consumption').length,
+        backlogWarningCount: reasons.filter(reason => reason.kind === 'backlog').length,
         reasons,
         months: list.map(row => row.month),
         purchaseRecords: list.flatMap(row => row.purchaseRecords),
@@ -2411,66 +2413,67 @@
     return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="month" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="行政用品月度库存流转：上月结余与本月请购堆叠柱、当月消耗相邻柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
-  function sfDeptChart(rows, selectedDept, warnings) {
-    if (!rows.length) return mgmtChartEmpty('所选条件下暂无部门库存流转数据');
-    const width = Math.max(1000, rows.length * 165 + 130), height = 380, left = 72, right = 24, top = 58, bottom = 54;
+  function sfStackedCategoryChart(rows, options = {}) {
+    const kind = options.kind || 'dept';
+    const isMaterial = kind === 'material';
+    const selectedKey = options.selectedKey || '';
+    const emptyText = options.emptyText || '所选条件下暂无数据';
+    if (!rows.length) return mgmtChartEmpty(emptyText);
+    const width = Math.max(isMaterial ? 900 : 1000, rows.length * (isMaterial ? 155 : 165) + 130), height = 380, left = 72, right = 24, top = 58, bottom = isMaterial ? 68 : 54;
     const plotW = width - left - right, plotH = height - top - bottom;
-    const scale = mgmtAxisScale(Math.max(1, ...rows.flatMap(row => [row.purchase, row.consumption, row.closing])));
+    const scale = mgmtAxisScale(Math.max(1, ...rows.flatMap(row => [Math.max(0, row.purchase) + Math.max(0, row.closing), Math.max(0, row.consumption)])));
     const yAt = value => top + plotH - (Math.max(0, W.num(value)) / scale.max) * plotH;
     const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
     const groupW = plotW / rows.length;
-    const barW = Math.min(30, Math.max(12, groupW * 0.16));
-    const gap = 5;
-    const totalW = barW * SF_DEPT_SERIES.length + gap * (SF_DEPT_SERIES.length - 1);
+    const barW = Math.min(34, Math.max(16, groupW * 0.22));
+    const gap = 10;
+    const pairW = barW * 2 + gap;
     const bars = rows.map((row, index) => {
       const centerX = left + groupW * (index + 0.5);
-      const xStart = centerX - totalW / 2;
+      const xStart = centerX - pairW / 2;
+      const label = isMaterial ? `${row.materialName}${row.materialCode ? ' · ' + row.materialCode : ''}` : row.dept;
+      const key = isMaterial ? row.key : row.dept;
+      const purchase = Math.max(0, W.num(row.purchase));
+      const closing = Math.max(0, W.num(row.closing));
+      const consumption = Math.max(0, W.num(row.consumption));
+      const purchaseY = yAt(purchase), purchaseH = Math.max(0, yAt(0) - purchaseY);
+      const closingY = yAt(purchase + closing), closingH = Math.max(0, purchaseY - closingY);
+      const consumptionY = yAt(consumption), consumptionH = Math.max(0, yAt(0) - consumptionY);
       const warningText = sfWarningTip(row.consumptionWarningCount, row.backlogWarningCount);
-      const tip = `${row.dept} · 上月结余 ${W.fmtQty(row.opening)} · 本月请购 ${W.fmtQty(row.purchase)} · 本月实收 ${W.fmtQty(row.receipts)} · 当月消耗 ${W.fmtQty(row.consumption)} · 领用 ${W.fmtQty(row.claim)} · 本月结余 ${W.fmtQty(row.closing)}${warningText ? ' · ' + warningText : ''}`;
-      const rects = SF_DEPT_SERIES.map((series, seriesIndex) => {
-        const value = Math.max(0, W.num(row[series.key]));
-        const x = xStart + seriesIndex * (barW + gap);
-        const y = yAt(value);
-        const heightValue = Math.max(0, yAt(0) - y);
-        const label = value > 0 ? `<text class="mgmt-bar-label" x="${x + barW / 2}" y="${Math.max(17, y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(value))}</text>` : '';
-        return `<rect class="mgmt-bar" data-sf-series="${series.key}" x="${x}" y="${y}" width="${barW}" height="${heightValue}" rx="3" fill="${series.color}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>${label}`;
-      }).join('');
+      const tip = `${label} · 期初结余 ${W.fmtQty(row.opening)} · 请购量 ${W.fmtQty(row.purchase)} · 实收 ${W.fmtQty(row.receipts)} · 消耗量 ${W.fmtQty(row.consumption)} · 领用 ${W.fmtQty(row.claim)} · 期末结余 ${W.fmtQty(row.closing)}${warningText ? ' · ' + warningText : ''}`;
+      const total = purchase + closing;
+      const stackLabel = total > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, closingY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : '';
+      const purchaseLabel = purchaseH >= 20 && purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>` : '';
+      const closingLabel = closingH >= 20 && closing > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${closingY + closingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(closing))}</text>` : '';
+      const consumptionLabel = consumption > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW + gap + barW / 2}" y="${Math.max(17, consumptionY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(consumption))}</text>` : '';
       const bothWarnings = row.consumptionWarningCount > 0 && row.backlogWarningCount > 0;
       const redX = bothWarnings ? centerX - 10 : centerX;
       const yellowX = bothWarnings ? centerX + 10 : centerX;
       const redBadge = row.consumptionWarningCount > 0 ? `<circle cx="${redX}" cy="31" r="10" fill="${SF_COLORS.danger}"/><text x="${redX}" y="35" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${row.consumptionWarningCount}</text>` : '';
       const yellowBadge = row.backlogWarningCount > 0 ? `<circle cx="${yellowX}" cy="31" r="10" fill="${SF_COLORS.backlog}"/><text x="${yellowX}" y="35" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">${row.backlogWarningCount}</text>` : '';
-      const warningBadge = warningText
-        ? `<g class="sf-clickable" data-sf-warning-pop="dept" data-sf-warn-dept="${W.esc(row.dept)}" data-mgmt-tip="${W.esc(row.dept + ' · ' + warningText)}">${redBadge}${yellowBadge}<title>${W.esc(warningText)}</title></g>`
-        : '';
-      return `<g class="sf-dept-group sf-clickable ${selectedDept === row.dept ? 'sf-selected' : ''}" data-sf-dept-click="${W.esc(row.dept)}" data-sf-dept="${W.esc(row.dept)}" data-sf-opening="${row.opening}" data-sf-purchase="${row.purchase}" data-sf-receipts="${row.receipts}" data-sf-consumption="${row.consumption}" data-sf-claim="${row.claim}" data-sf-closing="${row.closing}" data-sf-cons-warn="${row.consumptionWarningCount}" data-sf-backlog-warn="${row.backlogWarningCount}">
-        ${warningBadge}${rects}
-        <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(invShortName(row.dept, 12))}</text>
+      const warningPop = isMaterial ? `data-sf-warning-pop="material" data-sf-warn-key="${W.esc(row.key)}"` : `data-sf-warning-pop="dept" data-sf-warn-dept="${W.esc(row.dept)}"`;
+      const warningBadge = warningText ? `<g class="sf-clickable" ${warningPop} data-mgmt-tip="${W.esc(label + ' · ' + warningText)}">${redBadge}${yellowBadge}<title>${W.esc(warningText)}</title></g>` : '';
+      const clickAttr = isMaterial ? `data-sf-material-click="${W.esc(row.key)}"` : `data-sf-dept-click="${W.esc(row.dept)}"`;
+      const groupClass = isMaterial ? 'sf-material-group' : 'sf-dept-group';
+      const chartLabel = invShortName(label, isMaterial ? 24 : 12);
+      return `<g class="${groupClass} sf-clickable ${selectedKey === key ? 'sf-selected' : ''}" ${clickAttr} data-sf-key="${W.esc(key)}" data-sf-opening="${row.opening}" data-sf-purchase="${row.purchase}" data-sf-receipts="${row.receipts}" data-sf-consumption="${row.consumption}" data-sf-claim="${row.claim}" data-sf-closing="${row.closing}" data-sf-cons-warn="${row.consumptionWarningCount}" data-sf-backlog-warn="${row.backlogWarningCount}">
+        ${warningBadge}
+        <rect class="mgmt-bar sf-stack-purchase" data-sf-series="purchase" x="${xStart}" y="${purchaseY}" width="${barW}" height="${purchaseH}" rx="3" fill="${SF_COLORS.purchase}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        <rect class="mgmt-bar sf-stack-closing" data-sf-series="closing" x="${xStart}" y="${closingY}" width="${barW}" height="${closingH}" rx="3" fill="${SF_COLORS.opening}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        <rect class="mgmt-bar sf-bar-consumption" data-sf-series="consumption" x="${xStart + barW + gap}" y="${consumptionY}" width="${barW}" height="${consumptionH}" rx="3" fill="${SF_COLORS.consumption}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        ${stackLabel}${purchaseLabel}${closingLabel}${consumptionLabel}
+        <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - (isMaterial ? 22 : 18)}" text-anchor="middle"><title>${W.esc(label)}</title>${W.esc(chartLabel)}</text>
       </g>`;
     }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="dept" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="行政用品部门请购、消耗与结余对比柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="${kind}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${isMaterial ? '行政用品部门物料请购、结余与消耗堆叠柱' : '行政用品部门请购、结余与消耗堆叠柱'}">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
-  function sfMaterialTable(rows, labels) {
-    if (!rows.length) return '<p class="empty">所选条件下暂无物料明细</p>';
-    const body = rows.map(row => {
-      const warnings = [];
-      if (row.consumptionWarning) warnings.push('<button type="button" class="tag red sf-warning-tag" data-sf-warning-kind="consumption">消耗异常</button>');
-      if (row.backlogWarning) warnings.push('<button type="button" class="tag yellow sf-warning-tag" data-sf-warning-kind="backlog">库存积压</button>');
-      return `<tr data-sf-material-row="${W.esc(row.key)}" data-sf-warning-kinds="${row.consumptionWarning ? 'consumption' : ''}${row.consumptionWarning && row.backlogWarning ? ',' : ''}${row.backlogWarning ? 'backlog' : ''}">
-        <td><span class="sf-material-code">${W.esc(row.materialCode || '—')}</span></td>
-        <td><span class="sf-material-name">${W.esc(row.materialName)}</span>${row.materialSpec ? `<span class="sf-material-code">${W.esc(row.materialSpec)}</span>` : ''}</td>
-        <td class="num-cell">${W.fmtQty(row.opening)}</td>
-        <td class="num-cell">${W.fmtQty(row.purchase)}</td>
-        <td class="num-cell">${W.fmtQty(row.receipts)}</td>
-        <td class="num-cell">${W.fmtQty(row.consumption)}</td>
-        <td class="num-cell">${W.fmtQty(row.claim)}</td>
-        <td class="num-cell"><b>${W.fmtQty(row.closing)}</b></td>
-        <td><div class="sf-warning-stack">${warnings.length ? warnings.join('') : '<span class="tag green">正常</span>'}</div></td>
-        <td><button type="button" class="btn sm" data-sf-material-open>查看明细</button></td>
-      </tr>`;
-    }).join('');
-    return `<div class="twrap sf-material-table-wrap"><table class="sf-material-table"><thead><tr><th>存货编码</th><th>物料名称</th><th>${W.esc(labels.opening)}</th><th>${W.esc(labels.purchase)}</th><th>${W.esc(labels.receipts)}</th><th>${W.esc(labels.consumption)}</th><th>${W.esc(labels.claim)}</th><th>${W.esc(labels.closing)}</th><th>预警状态</th><th>操作</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  function sfDeptChart(rows, selectedDept) {
+    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '所选条件下暂无部门库存流转数据' });
+  }
+
+  function sfMaterialChart(rows, selectedKey) {
+    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '当前部门暂无物料库存流转数据' });
   }
 
   function openStockFlowMonthModal(flow, filters, start, end) {
@@ -2659,12 +2662,14 @@
     const selectedDepts = new Set(FILTER.sfDepts);
     const deptChips = `<button type="button" class="mgmt-dept-chip ${selectedDepts.size ? '' : 'active'}" data-sf-dept-chip="" aria-pressed="${selectedDepts.size ? 'false' : 'true'}">全部部门</button>${allDepts.map(dept => `<button type="button" class="mgmt-dept-chip ${selectedDepts.has(dept) ? 'active' : ''}" data-sf-dept-chip="${W.esc(dept)}" aria-pressed="${selectedDepts.has(dept) ? 'true' : 'false'}" title="可同时选择多个部门">${W.esc(dept)}</button>`).join('')}`;
     const monthChart = sfMonthChart(flow.monthlyRows, FILTER.sfDrillMonth, flow.warnings);
-    const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept, periodWarnings);
+    const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept);
     const monthLegend = mgmtLegend([{ label: '上月结余', color: SF_COLORS.opening }, { label: '本月请购', color: SF_COLORS.purchase }, { label: '当月消耗', color: SF_COLORS.consumption }], 'dot');
     const deptLegend = mgmtLegend(SF_DEPT_SERIES, 'dot');
+    const materialLegend = mgmtLegend(SF_DEPT_SERIES, 'dot');
+    const materialChart = FILTER.sfDrillDept ? sfMaterialChart(materialRows, '') : '';
     const materialCard = FILTER.sfDrillDept
-      ? sfMaterialTable(materialRows, labels)
-      : '<div class="sf-empty-prompt">点击上方部门柱，查看该部门物料明细、库存结余及预警原因。</div>';
+      ? materialChart
+      : '<div class="sf-empty-prompt">点击上方部门柱，查看该部门物料请购、结余和消耗柱状图。</div>';
     pane.innerHTML = `
       <div class="card mgmt-filter-card sf-filter-card">
         <div class="mgmt-filter-head">
@@ -2711,14 +2716,14 @@
       </div>
       <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-dept">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总 <span class="muted">${W.esc(FILTER.sfDrillMonth ? FILTER.sfDrillMonth : rangeText)} · 点击部门柱进入物料明细</span></h3>${deptLegend}<span class="sf-chart-caption">红点=消耗异常 · 黄点=积压预警</span></div>
+          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总 <span class="muted">${W.esc(FILTER.sfDrillMonth ? FILTER.sfDrillMonth : rangeText)} · 点击部门柱进入物料明细</span></h3>${deptLegend}<span class="sf-chart-caption">请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 红点=消耗异常 · 黄点=积压预警</span></div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="dept">查看明细</button><button type="button" class="btn sm" data-sf-export="dept">导出明细</button></div>
         </div>
         ${deptChart}
       </div>
       <div class="card sf-stage-card" id="sf-stage-material">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细 <span class="muted">${FILTER.sfDrillDept ? `${W.esc(FILTER.sfDrillDept)} · ${W.esc(rangeText)}` : '选择部门后展示'}</span></h3><span class="muted">点击物料行查看库存明细与预警原因</span></div>
+          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细 <span class="muted">${FILTER.sfDrillDept ? `${W.esc(FILTER.sfDrillDept)} · ${W.esc(rangeText)}` : '选择部门后展示'}</span></h3>${FILTER.sfDrillDept ? materialLegend : ''}<span class="sf-chart-caption">${FILTER.sfDrillDept ? '请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 点击物料柱查看库存明细与预警原因' : '点击上方部门柱后展示该部门物料柱状图'}</span></div>
           ${FILTER.sfDrillDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-export="material">导出明细</button></div>' : ''}
         </div>
         ${materialCard}
@@ -2787,6 +2792,11 @@
     });
     pane.querySelectorAll('[data-sf-warning-pop]').forEach(node => node.onclick = event => {
       event.stopPropagation();
+      if (node.dataset.sfWarningPop === 'material') {
+        const item = materialRows.find(material => material.key === node.dataset.sfWarnKey);
+        if (item) openStockFlowMaterialDetail(item, effectiveStart, effectiveEnd);
+        return;
+      }
       openStockFlowWarnings(flow, filters, {
         start: effectiveStart,
         end: effectiveEnd,
@@ -2808,15 +2818,9 @@
         openStockFlowMonthModal(flow, filters, effectiveStart, effectiveEnd);
       }
     });
-    pane.querySelectorAll('[data-sf-material-row]').forEach(row => row.onclick = () => {
-      const key = row.dataset.sfMaterialRow;
-      const item = materialRows.find(material => material.key === key);
-      if (item) openStockFlowMaterialDetail(item, effectiveStart, effectiveEnd);
-    });
-    pane.querySelectorAll('[data-sf-warning-kind]').forEach(button => button.onclick = event => {
-      event.stopPropagation();
-      const row = button.closest('[data-sf-material-row]');
-      const item = row && materialRows.find(material => material.key === row.dataset.sfMaterialRow);
+    pane.querySelectorAll('[data-sf-material-click]').forEach(node => node.onclick = event => {
+      if (event.target.closest('[data-sf-warning-pop]')) return;
+      const item = materialRows.find(material => material.key === node.dataset.sfMaterialClick);
       if (item) openStockFlowMaterialDetail(item, effectiveStart, effectiveEnd);
     });
     bindManagementChartTips(pane);
@@ -5571,7 +5575,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.45服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.46服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
