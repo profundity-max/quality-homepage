@@ -96,12 +96,9 @@ try {
   };
   const selectDepts = async names => {
     await page.locator('#sfDeptPicker summary').click();
-    const options = page.locator('#sfDeptPicker [data-sf-dept-option]');
-    const count = await options.count();
-    for (let index = 0; index < count; index += 1) {
-      const option = options.nth(index);
-      const value = await option.getAttribute('value');
-      if (names.includes(value)) await option.check(); else await option.uncheck();
+    await page.locator('#sfDeptClear').click();
+    for (const name of names) {
+      await page.locator(`#sfDeptPicker [data-sf-dept-option][value="${name}"]`).check();
     }
     await page.locator('#sfDeptApply').click();
   };
@@ -123,6 +120,26 @@ try {
   for (const dept of ['QC', 'MP IPQC', 'NPI IPQC', 'OQC', 'Rel Lab', '二期实验室', '三期实验室', '实验室', 'Metrology Lab', '二期量测室', '三期量测室', '量测室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室']) {
     assert.ok(allDeptOptionValues.includes(dept), `缺少部门筛选项：${dept}`);
   }
+  assert.deepEqual(
+    await page.locator('[data-sf-dept-group="QC"] [data-sf-dept-child]').evaluateAll(nodes => nodes.map(node => node.value)),
+    ['NPI IPQC', 'MP IPQC', 'OQC']
+  );
+  assert.equal(await page.locator('[data-sf-dept-group="Rel Lab"] [data-sf-dept-child="二期实验室"]').count(), 1);
+  assert.equal(await page.locator('[data-sf-dept-group="Rel Lab"] [data-sf-dept-child="三期实验室"]').count(), 1);
+  assert.equal(await page.locator('[data-sf-dept-group="Metrology Lab"] [data-sf-dept-child="二期量测室"]').count(), 1);
+  assert.equal(await page.locator('[data-sf-dept-group="Metrology Lab"] [data-sf-dept-child="三期量测室"]').count(), 1);
+  await page.locator('#sfDeptPicker summary').click();
+  const parentBox = await page.locator('[data-sf-dept-group="QC"] .sf-dept-tree-parent').boundingBox();
+  const childBox = await page.locator('[data-sf-dept-group="QC"] .sf-dept-tree-child').first().boundingBox();
+  assert.ok(parentBox && childBox && childBox.x > parentBox.x, '二级部门应缩进显示');
+  await page.locator('#sfDeptClear').click();
+  await page.locator('[data-sf-dept-group="QC"] [data-sf-dept-parent]').check();
+  assert.equal(await page.locator('[data-sf-dept-group="QC"] [data-sf-dept-child]').evaluateAll(nodes => nodes.every(node => node.checked)), true);
+  await page.locator('#sfDeptApply').click();
+  await waitKpi('purchase', 30);
+  await expectKpis(10, 30, 13, 1, 1);
+  await selectDepts([]);
+  await waitKpi('purchase', 42);
 
   const monthGroup = page.locator(`[data-sf-month-click="${months.current}"]`);
   assert.equal(await monthGroup.count(), 1);
@@ -371,10 +388,10 @@ try {
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);
 
-  await selectDepts(['QC']);
-  await waitKpi('purchase', 30);
-  await expectKpis(10, 30, 13, 1, 1);
-  assert.equal(await page.locator('#sfDeptSummary').textContent(), 'QC');
+  await selectDepts(['NPI IPQC']);
+  await waitKpi('purchase', 0);
+  await expectKpis(0, 0, 0, 0, 0);
+  assert.equal(await page.locator('#sfDeptSummary').textContent(), 'NPI IPQC');
   await selectDepts([]);
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);

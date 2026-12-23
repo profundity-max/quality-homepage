@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.49 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.50 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -875,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.49 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.50 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1954,7 +1954,18 @@
     danger: '#dc2626',
     backlog: '#f59e0b'
   };
-  const SF_DEPARTMENT_ORDER = ['QC', 'MP IPQC', 'NPI IPQC', 'OQC', 'Rel Lab', '二期实验室', '三期实验室', '实验室', 'Metrology Lab', '二期量测室', '三期量测室', '量测室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室'];
+  const SF_DEPARTMENT_TREE = [
+    { name: 'QC', children: ['NPI IPQC', 'MP IPQC', 'OQC'] },
+    { name: 'Rel Lab', children: ['二期实验室', '三期实验室', '实验室'] },
+    { name: 'Metrology Lab', children: ['二期量测室', '三期量测室', '量测室'] },
+    { name: 'QPM', children: [] },
+    { name: 'AIM', children: [] },
+    { name: 'SQE', children: [] },
+    { name: 'PQE', children: [] },
+    { name: 'IQC', children: [] },
+    { name: '品质办公室', children: [] }
+  ];
+  const SF_DEPARTMENT_ORDER = SF_DEPARTMENT_TREE.flatMap(node => [node.name, ...node.children]);
   const SF_DEPT_SERIES = [
     { key: 'purchase', label: '请购量', color: SF_COLORS.purchase },
     { key: 'closing', label: '结余', color: SF_COLORS.opening },
@@ -1996,10 +2007,45 @@
     return ordered.concat(extras);
   }
 
+  function sfExpandDeptSelection(selected) {
+    const set = new Set(Array.isArray(selected) ? selected : [...selected]);
+    for (const node of SF_DEPARTMENT_TREE) {
+      if (!set.has(node.name)) continue;
+      for (const child of node.children) set.add(child);
+    }
+    return [...set];
+  }
+
   function sfDeptSummaryLabel(selected, all) {
-    const names = Array.isArray(selected) ? selected : [...selected];
+    const names = [...new Set(Array.isArray(selected) ? selected : [...selected])];
     if (!names.length || names.length === all.length) return '全部部门';
+    for (const node of SF_DEPARTMENT_TREE) {
+      if (!node.children.length) continue;
+      const group = [node.name, ...node.children];
+      if (names.length === group.length && group.every(name => names.includes(name))) return node.name;
+    }
     return names.length <= 2 ? names.join('、') : `已选 ${names.length} 个部门`;
+  }
+
+  function sfDeptTreeOptionsHtml(allDepts, selectedDepts) {
+    const present = new Set(allDepts);
+    const rendered = new Set();
+    const groups = SF_DEPARTMENT_TREE.map(node => {
+      rendered.add(node.name);
+      const children = node.children.filter(child => present.has(child));
+      children.forEach(child => rendered.add(child));
+      const parentChecked = selectedDepts.has(node.name) || (children.length > 0 && children.every(child => selectedDepts.has(child)));
+      const parentInput = `<input type="checkbox" data-sf-dept-option${children.length ? ` data-sf-dept-parent="${W.esc(node.name)}"` : ''} value="${W.esc(node.name)}" ${parentChecked ? 'checked' : ''}>`;
+      if (!children.length) {
+        return `<label class="ov-multi-option sf-dept-tree-leaf">${parentInput}<span>${W.esc(node.name)}</span></label>`;
+      }
+      return `<div class="sf-dept-tree-group" data-sf-dept-group="${W.esc(node.name)}">
+        <label class="ov-multi-option sf-dept-tree-parent">${parentInput}<span>${W.esc(node.name)}</span></label>
+        <div class="sf-dept-tree-children">${children.map(child => `<label class="ov-multi-option sf-dept-tree-child"><input type="checkbox" data-sf-dept-option data-sf-dept-child="${W.esc(child)}" value="${W.esc(child)}" ${selectedDepts.has(child) ? 'checked' : ''}><span>${W.esc(child)}</span></label>`).join('')}</div>
+      </div>`;
+    }).join('');
+    const extras = allDepts.filter(name => !rendered.has(name)).map(name => `<label class="ov-multi-option sf-dept-tree-leaf"><input type="checkbox" data-sf-dept-option value="${W.esc(name)}" ${selectedDepts.has(name) ? 'checked' : ''}><span>${W.esc(name)}</span></label>`).join('');
+    return `<div class="sf-dept-tree">${groups}${extras}</div>`;
   }
 
   function sfBuildBase() {
@@ -2878,7 +2924,9 @@
     const configuredRegions = Array.isArray(W.REGIONS) ? W.REGIONS.map(id => W.REGION_LABEL[id] || id) : [];
     const allDepts = sfOrderedDepartments([...new Set([...SF_DEPARTMENT_ORDER, ...configuredRegions, ...base.groups.map(group => group.dept)])]);
     const savedDepts = Array.isArray(FILTER.sfDepts) ? FILTER.sfDepts : [];
-    FILTER.sfDepts = [...new Set(savedDepts.map(value => String(value || '').trim()).filter(value => value && allDepts.includes(value)))];
+    const expandedDepts = sfExpandDeptSelection(savedDepts.map(value => String(value || '').trim()).filter(Boolean));
+    FILTER.sfDepts = [...new Set(expandedDepts.filter(value => allDepts.includes(value)))];
+    if (FILTER.sfDepts.length === allDepts.length) FILTER.sfDepts = [];
     const filters = { start: FILTER.sfStart, end: FILTER.sfEnd, depts: FILTER.sfDepts.slice() };
     const flow = sfComputeFlow(base, filters, FILTER.sfWarnPct);
     if (FILTER.sfDrillMonth && !flow.months.includes(FILTER.sfDrillMonth)) FILTER.sfDrillMonth = '';
@@ -2896,7 +2944,7 @@
     const activeQuick = kind => { const [start, end] = quickRange(kind); return filters.start === start && filters.end === end; };
     const quickButtons = [['month', '本月'], ['3', '近3个月'], ['6', '近6个月'], ['year', '本年']].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeQuick(kind) ? 'active' : ''}" data-sf-range="${kind}">${label}</button>`).join('');
     const selectedDepts = new Set(FILTER.sfDepts);
-    const deptOptions = allDepts.map(dept => `<label class="ov-multi-option"><input type="checkbox" data-sf-dept-option value="${W.esc(dept)}" ${selectedDepts.has(dept) ? 'checked' : ''}><span>${W.esc(dept)}</span></label>`).join('');
+    const deptOptions = sfDeptTreeOptionsHtml(allDepts, selectedDepts);
     const deptSummary = sfDeptSummaryLabel([...selectedDepts], allDepts);
     const monthChart = sfMonthChart(flow.monthlyRows, FILTER.sfDrillMonth, flow.warnings);
     const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept);
@@ -2949,9 +2997,9 @@
           <details class="ov-multi-select sf-dept-picker" id="sfDeptPicker">
             <summary aria-label="选择部门"><span class="ov-multi-value" id="sfDeptSummary">${W.esc(deptSummary)}</span><span class="ov-multi-arrow">▾</span></summary>
             <div class="ov-multi-popover">
-              <p class="ov-multi-hint">勾选多个部门后点击「应用」；不勾选表示全部部门。选择 QC、Rel Lab、Metrology Lab 会汇总其下级区域。</p>
+              <p class="ov-multi-hint">一级部门在前、二级部门缩进；勾选一级部门会自动包含其下全部二级部门，勾选二级部门仅统计该子部门。勾选后点击「应用」，不勾选表示全部部门。</p>
               <div class="ov-multi-actions"><button type="button" class="btn sm" id="sfDeptAll">全选</button><button type="button" class="btn sm" id="sfDeptClear">清空</button></div>
-              <div class="ov-multi-options">${deptOptions}</div>
+              ${deptOptions}
               <div class="ov-multi-footer"><button type="button" class="btn sm" id="sfDeptCancel">取消</button><button type="button" class="btn pri sm" id="sfDeptApply">应用</button></div>
             </div>
           </details>
@@ -3085,18 +3133,42 @@
       W.renderAll();
     });
     const deptChecks = [...pane.querySelectorAll('[data-sf-dept-option]')];
+    const deptTreeGroups = [...pane.querySelectorAll('.sf-dept-tree-group')];
     const checkedDeptNames = () => deptChecks.filter(input => input.checked).map(input => input.value);
     const refreshDeptSummary = () => {
       const names = checkedDeptNames();
       $('#sfDeptSummary').textContent = sfDeptSummaryLabel(names, allDepts);
     };
-    deptChecks.forEach(input => input.onchange = refreshDeptSummary);
+    const syncDeptTreeGroup = group => {
+      const parent = group.querySelector('[data-sf-dept-parent]');
+      const children = [...group.querySelectorAll('[data-sf-dept-child]')];
+      const checked = children.filter(child => child.checked).length;
+      parent.checked = checked === children.length;
+      parent.indeterminate = checked > 0 && checked < children.length;
+    };
+    deptTreeGroups.forEach(group => {
+      const parent = group.querySelector('[data-sf-dept-parent]');
+      const children = [...group.querySelectorAll('[data-sf-dept-child]')];
+      parent.onchange = () => {
+        children.forEach(child => { child.checked = parent.checked; });
+        parent.indeterminate = false;
+        refreshDeptSummary();
+      };
+      children.forEach(child => child.onchange = () => {
+        syncDeptTreeGroup(group);
+        refreshDeptSummary();
+      });
+      syncDeptTreeGroup(group);
+    });
+    deptChecks.filter(input => !input.dataset.sfDeptParent && !input.dataset.sfDeptChild).forEach(input => input.onchange = refreshDeptSummary);
     $('#sfDeptAll').onclick = () => {
       deptChecks.forEach(input => { input.checked = true; });
+      deptTreeGroups.forEach(group => { const parent = group.querySelector('[data-sf-dept-parent]'); if (parent) parent.indeterminate = false; });
       refreshDeptSummary();
     };
     $('#sfDeptClear').onclick = () => {
       deptChecks.forEach(input => { input.checked = false; });
+      deptTreeGroups.forEach(group => { const parent = group.querySelector('[data-sf-dept-parent]'); if (parent) parent.indeterminate = false; });
       refreshDeptSummary();
     };
     $('#sfDeptCancel').onclick = () => { $('#sfDeptPicker').open = false; };
@@ -5974,7 +6046,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.49服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.50服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
