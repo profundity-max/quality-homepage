@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.48 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.49 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -875,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.48 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.49 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1996,6 +1996,12 @@
     return ordered.concat(extras);
   }
 
+  function sfDeptSummaryLabel(selected, all) {
+    const names = Array.isArray(selected) ? selected : [...selected];
+    if (!names.length || names.length === all.length) return '全部部门';
+    return names.length <= 2 ? names.join('、') : `已选 ${names.length} 个部门`;
+  }
+
   function sfBuildBase() {
     const materials = new Map(W.list('materials').map(material => [material.id, material]));
     const purchases = W.list('purchases');
@@ -2450,13 +2456,12 @@
       const opening = Math.max(0, W.num(row.opening));
       const purchase = Math.max(0, W.num(row.purchase));
       const consumption = Math.max(0, W.num(row.consumption));
-      const openingY = yAt(opening), openingH = Math.max(0, yAt(0) - openingY);
-      const purchaseY = yAt(opening + purchase), purchaseH = Math.max(0, openingY - purchaseY);
+      const purchaseY = yAt(purchase), purchaseH = Math.max(0, yAt(0) - purchaseY);
+      const openingY = yAt(purchase + opening), openingH = Math.max(0, purchaseY - openingY);
       const consumptionY = yAt(consumption), consumptionH = Math.max(0, yAt(0) - consumptionY);
       const warningText = sfWarningTip(row.consumptionWarningCount, row.backlogWarningCount);
       const tip = `${row.month} · 上月结余 ${W.fmtQty(row.opening)} · 本月请购 ${W.fmtQty(row.purchase)} · 本月实收 ${W.fmtQty(row.receipts)} · 当月消耗 ${W.fmtQty(row.consumption)} · 领用 ${W.fmtQty(row.claim)} · 本月结余 ${W.fmtQty(row.closing)}${warningText ? ' · ' + warningText : ''}`;
-      const labelY = Math.max(18, Math.min(purchaseY, consumptionY) - 7);
-      const totalLabel = opening + purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, purchaseY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(opening + purchase))}</text>` : '';
+      const totalLabel = opening + purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, openingY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(opening + purchase))}</text>` : '';
       const consumptionLabel = consumption > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW + gap + barW / 2}" y="${Math.max(17, consumptionY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(consumption))}</text>` : '';
       const openingLabel = openingH >= 20 && opening > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${openingY + openingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(opening))}</text>` : '';
       const purchaseLabel = purchaseH >= 20 && purchase > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>` : '';
@@ -2470,7 +2475,7 @@
         <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(sameYear ? `${Number(row.month.slice(5))}月` : row.month.slice(2))}</text>
       </g>`;
     }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="month" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="行政用品月度库存流转：上月结余与本月请购堆叠柱、当月消耗相邻柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="month" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="行政用品月度库存流转：本月请购在下、上月结余在上的堆叠柱，当月消耗相邻柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
   function sfStackedCategoryChart(rows, options = {}) {
@@ -2891,7 +2896,8 @@
     const activeQuick = kind => { const [start, end] = quickRange(kind); return filters.start === start && filters.end === end; };
     const quickButtons = [['month', '本月'], ['3', '近3个月'], ['6', '近6个月'], ['year', '本年']].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeQuick(kind) ? 'active' : ''}" data-sf-range="${kind}">${label}</button>`).join('');
     const selectedDepts = new Set(FILTER.sfDepts);
-    const deptChips = `<button type="button" class="mgmt-dept-chip ${selectedDepts.size ? '' : 'active'}" data-sf-dept-chip="" aria-pressed="${selectedDepts.size ? 'false' : 'true'}">全部部门</button>${allDepts.map(dept => `<button type="button" class="mgmt-dept-chip ${selectedDepts.has(dept) ? 'active' : ''}" data-sf-dept-chip="${W.esc(dept)}" aria-pressed="${selectedDepts.has(dept) ? 'true' : 'false'}" title="可同时选择多个部门">${W.esc(dept)}</button>`).join('')}`;
+    const deptOptions = allDepts.map(dept => `<label class="ov-multi-option"><input type="checkbox" data-sf-dept-option value="${W.esc(dept)}" ${selectedDepts.has(dept) ? 'checked' : ''}><span>${W.esc(dept)}</span></label>`).join('');
+    const deptSummary = sfDeptSummaryLabel([...selectedDepts], allDepts);
     const monthChart = sfMonthChart(flow.monthlyRows, FILTER.sfDrillMonth, flow.warnings);
     const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept);
     const monthLegend = mgmtLegend([{ label: '上月结余', color: SF_COLORS.opening }, { label: '本月请购', color: SF_COLORS.purchase }, { label: '当月消耗', color: SF_COLORS.consumption }], 'dot');
@@ -2938,9 +2944,17 @@
           <div class="ov-quick-ranges"><span class="mgmt-filter-label">快捷时间</span>${quickButtons}</div>
           <label class="sf-threshold-wrap">积压阈值(%)<input id="sfWarnPct" type="number" min="0" max="100" step="1" value="${sfWarnPct()}"></label>
         </div>
-        <div class="mgmt-dept-group sf-dept-filter" style="margin-top:10px">
+        <div class="mgmt-dept-group ov-dept-filter sf-dept-filter" style="margin-top:10px">
           <span class="mgmt-filter-label">部门（可多选）</span>
-          <div class="mgmt-dept-chips">${deptChips}</div>
+          <details class="ov-multi-select sf-dept-picker" id="sfDeptPicker">
+            <summary aria-label="选择部门"><span class="ov-multi-value" id="sfDeptSummary">${W.esc(deptSummary)}</span><span class="ov-multi-arrow">▾</span></summary>
+            <div class="ov-multi-popover">
+              <p class="ov-multi-hint">勾选多个部门后点击「应用」；不勾选表示全部部门。选择 QC、Rel Lab、Metrology Lab 会汇总其下级区域。</p>
+              <div class="ov-multi-actions"><button type="button" class="btn sm" id="sfDeptAll">全选</button><button type="button" class="btn sm" id="sfDeptClear">清空</button></div>
+              <div class="ov-multi-options">${deptOptions}</div>
+              <div class="ov-multi-footer"><button type="button" class="btn sm" id="sfDeptCancel">取消</button><button type="button" class="btn pri sm" id="sfDeptApply">应用</button></div>
+            </div>
+          </details>
         </div>
         <p class="sf-filter-note">口径：上月结余 = 上月末累计实收 − 累计初始下发；本月请购按已核准申领日期归月；当月消耗按初始下发日期归月；领用按电子签字日期归月；本月结余 = 上月结余 + 本月实收 − 当月消耗。已删除物料不计入当前看板。</p>
       </div>
@@ -2965,7 +2979,7 @@
       </div>
       <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-month">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag">L1</span> 月度汇总 <span class="muted">点击月份柱进入该月部门汇总</span></h3>${monthLegend}<span class="sf-chart-caption">结余与请购同一堆叠柱 · 消耗为相邻独立柱</span></div>
+          <div><h3><span class="sf-stage-tag">L1</span> 月度汇总 <span class="muted">点击月份柱进入该月部门汇总</span></h3>${monthLegend}<span class="sf-chart-caption">本月请购在下、上月结余在上同一堆叠柱 · 消耗为相邻独立柱</span></div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="month">查看明细</button><button type="button" class="btn sm" data-sf-export="month">导出明细</button></div>
         </div>
         ${monthChart}
@@ -3070,18 +3084,29 @@
       FILTER.sfWarnDept = '';
       W.renderAll();
     });
-    pane.querySelectorAll('[data-sf-dept-chip]').forEach(button => button.onclick = () => {
-      const dept = button.dataset.sfDeptChip || '';
-      if (!dept) FILTER.sfDepts = [];
-      else {
-        const current = new Set(FILTER.sfDepts);
-        if (current.has(dept)) current.delete(dept); else current.add(dept);
-        FILTER.sfDepts = [...current];
-      }
+    const deptChecks = [...pane.querySelectorAll('[data-sf-dept-option]')];
+    const checkedDeptNames = () => deptChecks.filter(input => input.checked).map(input => input.value);
+    const refreshDeptSummary = () => {
+      const names = checkedDeptNames();
+      $('#sfDeptSummary').textContent = sfDeptSummaryLabel(names, allDepts);
+    };
+    deptChecks.forEach(input => input.onchange = refreshDeptSummary);
+    $('#sfDeptAll').onclick = () => {
+      deptChecks.forEach(input => { input.checked = true; });
+      refreshDeptSummary();
+    };
+    $('#sfDeptClear').onclick = () => {
+      deptChecks.forEach(input => { input.checked = false; });
+      refreshDeptSummary();
+    };
+    $('#sfDeptCancel').onclick = () => { $('#sfDeptPicker').open = false; };
+    $('#sfDeptApply').onclick = () => {
+      const names = checkedDeptNames();
+      FILTER.sfDepts = names.length === allDepts.length ? [] : names;
       if (FILTER.sfDrillDept && !FILTER.sfDepts.includes(FILTER.sfDrillDept)) FILTER.sfDrillDept = '';
       FILTER.sfWarnDept = '';
       W.renderAll();
-    });
+    };
     pane.querySelectorAll('[data-sf-back]').forEach(button => button.onclick = () => {
       if (button.dataset.sfBack === 'dept') {
         FILTER.sfDrillDept = '';
@@ -5949,7 +5974,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.48服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.49服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

@@ -94,6 +94,17 @@ try {
     assert.equal(await kpi('consumptionWarn'), consumptionWarn);
     assert.equal(await kpi('backlogWarn'), backlogWarn);
   };
+  const selectDepts = async names => {
+    await page.locator('#sfDeptPicker summary').click();
+    const options = page.locator('#sfDeptPicker [data-sf-dept-option]');
+    const count = await options.count();
+    for (let index = 0; index < count; index += 1) {
+      const option = options.nth(index);
+      const value = await option.getAttribute('value');
+      if (names.includes(value)) await option.check(); else await option.uncheck();
+    }
+    await page.locator('#sfDeptApply').click();
+  };
   await expectKpis(17, 42, 13, 1, 2);
   assert.equal(await page.locator('#tabs button').count(), 8);
   assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
@@ -106,9 +117,11 @@ try {
   assert.equal(await page.locator('#sfWarnPct').inputValue(), '15');
   assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
   assert.match(await page.locator('#sf-warning-section').textContent(), /1\.15（15%）/);
-  const allDeptChipTexts = await page.locator('#pane-stockflow [data-sf-dept-chip]').allTextContents();
+  assert.equal(await page.locator('#sfDeptSummary').textContent(), '全部部门');
+  assert.equal(await page.locator('#pane-stockflow .mgmt-dept-chips').count(), 0);
+  const allDeptOptionValues = await page.locator('#sfDeptPicker [data-sf-dept-option]').evaluateAll(nodes => nodes.map(node => node.value));
   for (const dept of ['QC', 'MP IPQC', 'NPI IPQC', 'OQC', 'Rel Lab', '二期实验室', '三期实验室', '实验室', 'Metrology Lab', '二期量测室', '三期量测室', '量测室', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室']) {
-    assert.ok(allDeptChipTexts.map(text => text.trim()).includes(dept), `缺少部门筛选项：${dept}`);
+    assert.ok(allDeptOptionValues.includes(dept), `缺少部门筛选项：${dept}`);
   }
 
   const monthGroup = page.locator(`[data-sf-month-click="${months.current}"]`);
@@ -129,6 +142,13 @@ try {
   assert.equal(await monthGroup.locator('.sf-warning-dot').count(), 1);
   assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="consumption"]').getAttribute('fill'), '#dc2626');
   assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="backlog"]').count(), 0);
+  const monthPurchaseBox = await monthGroup.locator('.sf-stack-purchase').boundingBox();
+  const monthOpeningBox = await monthGroup.locator('.sf-stack-opening').boundingBox();
+  const monthConsumptionBox = await monthGroup.locator('.sf-bar-consumption').boundingBox();
+  assert.ok(monthPurchaseBox && monthOpeningBox && monthConsumptionBox);
+  assert.ok(monthOpeningBox.y < monthPurchaseBox.y, '月度图应为本月请购在下、上月结余在上');
+  assert.ok(Math.abs(monthOpeningBox.y + monthOpeningBox.height - monthPurchaseBox.y) < 1.5, '月度图请购与上月结余应无缝堆叠');
+  assert.ok(monthConsumptionBox.x > monthPurchaseBox.x + 5, '当月消耗应为相邻独立柱');
 
   const qcGroup = page.locator('[data-sf-dept-click="QC"]');
   const labGroup = page.locator('[data-sf-dept-click="实验室"]');
@@ -351,17 +371,20 @@ try {
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);
 
-  await page.locator('[data-sf-dept-chip="QC"]').click();
+  await selectDepts(['QC']);
   await waitKpi('purchase', 30);
   await expectKpis(10, 30, 13, 1, 1);
-  await page.locator('[data-sf-dept-chip=""]').click();
+  assert.equal(await page.locator('#sfDeptSummary').textContent(), 'QC');
+  await selectDepts([]);
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);
+  assert.equal(await page.locator('#sfDeptSummary').textContent(), '全部部门');
 
-  await page.locator('[data-sf-dept-chip="Rel Lab"]').click();
+  await selectDepts(['Rel Lab']);
   await waitKpi('opening', 7);
   await expectKpis(7, 0, 0, 0, 1);
-  await page.locator('[data-sf-dept-chip=""]').click();
+  assert.equal(await page.locator('#sfDeptSummary').textContent(), 'Rel Lab');
+  await selectDepts([]);
   await waitKpi('purchase', 42);
   await expectKpis(17, 42, 13, 1, 2);
 
