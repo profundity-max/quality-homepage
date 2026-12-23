@@ -111,7 +111,11 @@ try {
   assert.equal(await monthGroup.locator('.sf-stack-opening').getAttribute('fill'), '#16a34a');
   assert.equal(await monthGroup.locator('.sf-stack-purchase').getAttribute('fill'), '#2563eb');
   assert.equal(await monthGroup.locator('.sf-bar-consumption').getAttribute('fill'), '#f59e0b');
-  assert.equal(await monthGroup.locator('[data-sf-warning-pop="month"]').count(), 1);
+  assert.equal(await monthGroup.locator('[data-sf-warning-jump]').count(), 1);
+  assert.equal(await monthGroup.locator('circle[r="10"]').count(), 0);
+  assert.equal(await monthGroup.locator('.sf-warning-dot').count(), 2);
+  assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="consumption"]').getAttribute('fill'), '#dc2626');
+  assert.equal(await monthGroup.locator('.sf-warning-dot[data-sf-warn-kind="backlog"]').getAttribute('fill'), '#f59e0b');
 
   const qcGroup = page.locator('[data-sf-dept-click="QC"]');
   const labGroup = page.locator('[data-sf-dept-click="实验室"]');
@@ -124,8 +128,9 @@ try {
   assert.equal(Number(await qcGroup.getAttribute('data-sf-backlog-warn')), 1);
   assert.equal(Number(await labGroup.getAttribute('data-sf-closing')), 7);
   assert.equal(Number(await labGroup.getAttribute('data-sf-backlog-warn')), 1);
-  assert.equal(await labGroup.locator('circle').count(), 1);
-  assert.equal(await labGroup.locator('circle').getAttribute('fill'), '#f59e0b');
+  assert.equal(await labGroup.locator('.sf-warning-dot').count(), 1);
+  assert.equal(await labGroup.locator('.sf-warning-dot').getAttribute('fill'), '#f59e0b');
+  assert.equal(await page.locator('#sf-stage-month circle[r="10"], #sf-stage-dept circle[r="10"]').count(), 0);
   assert.equal(Number(await pqeGroup.getAttribute('data-sf-purchase')), 12);
   assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-purchase').first().getAttribute('fill'), '#2563eb');
   assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-closing').first().getAttribute('fill'), '#16a34a');
@@ -173,13 +178,93 @@ try {
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
 
-  await maskGroup.locator('[data-sf-warning-pop="material"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('口罩 · 库存明细'));
-  const maskModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
-  assert.match(maskModal, /消耗异常/);
-  assert.match(maskModal, /当月消耗 8 大于领用 0/);
+  await maskGroup.locator('[data-sf-warning-jump]').click();
+  await page.waitForFunction(() => document.querySelector('#sfWarnType')?.value === 'consumption' && document.querySelector('#sfWarnDept')?.value === 'QC');
+  await page.waitForFunction(() => {
+    const box = document.querySelector('#sf-warning-section')?.getBoundingClientRect();
+    return box && box.top >= -100 && box.top < 600;
+  });
+  assert.equal(await page.locator('#sf-warning-section').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-distribution"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section .sf-threshold-line').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.ok(await page.locator('#sf-warning-section .sf-warning-cons-bar').count() > 0);
+  assert.ok(await page.locator('#sf-warning-section .sf-warning-backlog-bar').count() > 0);
+  assert.equal(await page.locator('#sf-warning-section .sf-warning-cons-bar[fill="#dc2626"]').count(), await page.locator('#sf-warning-section .sf-warning-cons-bar').count());
+  assert.equal(await page.locator('#sf-warning-section .sf-warning-backlog-bar[fill="#f59e0b"]').count(), await page.locator('#sf-warning-section .sf-warning-backlog-bar').count());
+  assert.deepEqual(
+    (await page.locator('#sf-warning-section .sf-warning-table thead th').allTextContents()).map(text => text.trim()),
+    ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']
+  );
+
+  await page.locator('#sfWarnFilterReset').click();
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+  const warningTableText = (await page.locator('#sf-warning-section .sf-warning-table').textContent()).replace(/\s+/g, ' ');
+  assert.match(warningTableText, /口罩/);
+  assert.match(warningTableText, /m-mask/);
+  assert.match(warningTableText, /手套/);
+  assert.match(warningTableText, /洗手液/);
+  assert.match(warningTableText, /无领用/);
+  assert.match(warningTableText, /当月消耗 8 大于领用 0/);
+
+  await page.locator('#sfWarnType').selectOption('consumption');
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 1);
+  assert.match((await page.locator('#sf-warning-section .sf-warning-row').textContent()).replace(/\s+/g, ' '), /口罩/);
+  await page.locator('#sfWarnType').selectOption('');
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+
+  await page.locator('#sf-warning-section [data-sf-warn-drill="dept"][data-sf-warn-dept="QC"] .sf-warning-backlog-bar').click();
+  await page.waitForFunction(() => document.querySelector('#sfWarnDept')?.value === 'QC' && document.querySelectorAll('#sf-warning-section [data-sf-warn-drill="material"]').length >= 2);
+  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-mask"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-gloves"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-back]').count(), 1);
+
+  await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-mask"] .sf-warning-cons-bar').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('消耗异常预警明细'));
+  const drillWarningModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(drillWarningModal, /m-mask/);
+  assert.match(drillWarningModal, /口罩/);
+  assert.match(drillWarningModal, /库存/);
+  assert.match(drillWarningModal, /领用/);
+  assert.match(drillWarningModal, /触发规则/);
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  await page.locator('#sf-warning-section [data-sf-warn-back]').click();
+  await page.waitForFunction(() => document.querySelector('#sfWarnDept')?.value === '' && document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+
+  await page.locator('#sf-warning-section .sf-warning-row').filter({ hasText: '口罩' }).click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('口罩 · 预警追溯'));
+  const traceModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(traceModal, /m-mask/);
+  assert.match(traceModal, /判断依据/);
+  assert.match(traceModal, /当月消耗 8 > 领用 0/);
+  assert.match(traceModal, /原始流转记录/);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
+
+  const warningExportPromise = page.waitForEvent('download');
+  await page.locator('#sf-warning-section [data-sf-warnings-export]').click();
+  const warningDownload = await warningExportPromise;
+  assert.match(warningDownload.suggestedFilename(), /申购库存仪表盘_预警_/);
+  const warningBytes = await readFile(await warningDownload.path());
+  const warningExportRows = await page.evaluate(async base64 => {
+    const binary = atob(base64); const buf = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) buf[index] = binary.charCodeAt(index);
+    const sheets = await window.WZ.xlsxRead(buf);
+    return sheets['预警明细'];
+  }, warningBytes.toString('base64'));
+  assert.deepEqual(warningExportRows[0].slice(0, 10), ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']);
+  const maskWarningExport = warningExportRows.find(row => row[3] === 'm-mask');
+  const glovesWarningExport = warningExportRows.find(row => row[3] === 'm-gloves');
+  assert.ok(maskWarningExport, '预警导出缺少口罩记录');
+  assert.equal(maskWarningExport[0], '消耗异常');
+  assert.match(String(maskWarningExport[9]), /当月消耗 8 大于领用 0/);
+  assert.ok(glovesWarningExport, '预警导出缺少手套记录');
+  assert.equal(glovesWarningExport[0], '库存积压');
+  assert.equal(Number(glovesWarningExport[7]), 1.2);
+  assert.equal(Number(glovesWarningExport[8]), 20);
 
   if (process.env.STOCKFLOW_SHOT_DIR) {
     await mkdir(process.env.STOCKFLOW_SHOT_DIR, { recursive: true });
@@ -208,9 +293,11 @@ try {
   await page.locator('#sfWarnPct').dispatchEvent('change');
   await waitKpi('backlogWarn', 1);
   assert.equal(await kpi('consumptionWarn'), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.25');
   await page.locator('#sfWarnPct').fill('15');
   await page.locator('#sfWarnPct').dispatchEvent('change');
   await waitKpi('backlogWarn', 2);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
 
   await page.locator('#sfStart').fill(months.previous);
   await page.locator('#sfStart').dispatchEvent('change');
@@ -274,8 +361,10 @@ try {
   assert.equal(exported.depts.length, 4);
   assert.equal(exported.materials.length, 5);
   assert.ok(!exported.materials.some(row => row.includes('OA测试物料')));
+  assert.deepEqual(exported.warnings[0].slice(0, 10), ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']);
   assert.ok(exported.warnings.length >= 4);
   assert.ok(exported.warnings.some(row => row.includes('口罩') && row.includes('消耗异常')));
+  assert.ok(exported.overview.some(row => row[0] === '预警筛选' && row[1] === '全部预警 · 全部部门'));
 
   await page.evaluate(() => {
     const start = document.querySelector('#sfStart');
@@ -287,6 +376,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#sf-stage-month .mgmt-chart-empty'));
   await expectKpis(0, 0, 0, 0, 0);
   assert.match(await page.locator('#sf-stage-month').textContent(), /暂无行政用品库存流转数据/);
+  assert.equal(await page.locator('#sf-warning-section .mgmt-chart-empty').count(), 2);
+  assert.match(await page.locator('#sf-warning-section').textContent(), /当前条件下暂无预警明细/);
 
   assert.deepEqual(pageErrors, []);
   console.log('PASS 行政用品申购库存仪表盘：实物流水口径、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
