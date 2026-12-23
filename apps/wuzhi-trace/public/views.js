@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.50 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.51 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -875,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.50 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.51 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -2484,7 +2484,7 @@
 
   function sfMonthChart(rows, selectedMonth, warnings) {
     if (!rows.length || rows.every(row => !row.opening && !row.purchase && !row.receipts && !row.consumption && !row.claim && !row.closing)) {
-      return mgmtChartEmpty('所选条件下暂无行政用品库存流转数据');
+      return mgmtChartEmpty('暂无数据');
     }
     const width = Math.max(1000, rows.length * 150 + 130), height = 380, left = 72, right = 24, top = 58, bottom = 54;
     const plotW = width - left - right, plotH = height - top - bottom;
@@ -2574,11 +2574,11 @@
   }
 
   function sfDeptChart(rows, selectedDept) {
-    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '所选条件下暂无部门库存流转数据' });
+    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '暂无数据' });
   }
 
   function sfMaterialChart(rows, selectedKey) {
-    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '当前部门暂无物料库存流转数据' });
+    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据' });
   }
 
   function sfWarningDistributionRows(flow, start, end, dept) {
@@ -2623,7 +2623,7 @@
 
   function sfWarningDistributionChart(flow, start, end, dept, warnPct) {
     const rows = sfWarningDistributionRows(flow, start, end, dept);
-    if (!rows.length) return mgmtChartEmpty('当前条件下暂无消耗异常或库存积压预警');
+    if (!rows.length) return mgmtChartEmpty('暂无数据');
     const maxCount = Math.max(1, ...rows.flatMap(row => [row.consumptionCount, row.backlogCount]));
     const scale = maxCount <= 5 ? { max: maxCount, ticks: Array.from({ length: maxCount + 1 }, (_, index) => index) } : mgmtAxisScale(maxCount);
     const width = Math.max(900, rows.length * 150 + 130), height = 360, left = 64, right = 24, top = 42, bottom = 58;
@@ -2664,7 +2664,7 @@
       const threshold = 1 + warnPct / 100;
       return { ...row, index, ratio, noClaim, risk: ratio != null ? ratio > threshold : noClaim };
     });
-    if (!points.length || points.every(row => row.ratio == null && !row.noClaim)) return mgmtChartEmpty('所选条件下暂无库存/领用比趋势数据');
+    if (!points.length || points.every(row => row.ratio == null && !row.noClaim)) return mgmtChartEmpty('暂无数据');
     const threshold = 1 + warnPct / 100;
     const finite = points.filter(row => row.ratio != null);
     const scale = mgmtAxisScale(Math.max(threshold * 1.25, ...finite.map(row => row.ratio), 0.5));
@@ -2954,7 +2954,7 @@
     const materialChart = FILTER.sfDrillDept ? sfMaterialChart(materialRows, '') : '';
     const materialCard = FILTER.sfDrillDept
       ? materialChart
-      : '<div class="sf-empty-prompt">点击上方部门柱，查看该部门物料请购、结余和消耗柱状图。</div>';
+      : '<div class="mgmt-chart-empty">暂无数据</div>';
     FILTER.sfWarnType = ['', 'consumption', 'backlog'].includes(FILTER.sfWarnType) ? FILTER.sfWarnType : '';
     const warningType = FILTER.sfWarnType;
     const rangeWarnings = sfFilterWarningRows(flow.warnings, { start: filters.start, end: filters.end });
@@ -2983,8 +2983,8 @@
     pane.innerHTML = `
       <div class="card mgmt-filter-card sf-filter-card">
         <div class="mgmt-filter-head">
-          <div><h3>总仪表盘 <span class="tag blue">行政用品</span></h3><span class="muted">按月份、部门、物料查看申领消耗与库存流转 · 当前仅统计行政用品 · 数量口径</span></div>
-          <div class="ov-head-actions"><span class="mgmt-period-badge">统计区间 ${W.esc(sfPeriodText(filters.start, filters.end))} · 阈值 ${sfWarnPct()}%</span><button type="button" class="btn sm" id="sfExportAll">导出全部明细</button></div>
+          <div><h3>总仪表盘</h3></div>
+          <div class="ov-head-actions"><button type="button" class="btn sm" id="sfExportAll">导出全部明细</button></div>
         </div>
         <div class="mgmt-filter-bar">
           <label>开始月份<input type="month" id="sfStart" value="${W.esc(filters.start)}"></label>
@@ -2997,28 +2997,25 @@
           <details class="ov-multi-select sf-dept-picker" id="sfDeptPicker">
             <summary aria-label="选择部门"><span class="ov-multi-value" id="sfDeptSummary">${W.esc(deptSummary)}</span><span class="ov-multi-arrow">▾</span></summary>
             <div class="ov-multi-popover">
-              <p class="ov-multi-hint">一级部门在前、二级部门缩进；勾选一级部门会自动包含其下全部二级部门，勾选二级部门仅统计该子部门。勾选后点击「应用」，不勾选表示全部部门。</p>
               <div class="ov-multi-actions"><button type="button" class="btn sm" id="sfDeptAll">全选</button><button type="button" class="btn sm" id="sfDeptClear">清空</button></div>
               ${deptOptions}
               <div class="ov-multi-footer"><button type="button" class="btn sm" id="sfDeptCancel">取消</button><button type="button" class="btn pri sm" id="sfDeptApply">应用</button></div>
             </div>
           </details>
         </div>
-        <p class="sf-filter-note">口径：上月结余 = 上月末累计实收 − 累计初始下发；本月请购按已核准申领日期归月；当月消耗按初始下发日期归月；领用按电子签字日期归月；本月结余 = 上月结余 + 本月实收 − 当月消耗。已删除物料不计入当前看板。</p>
       </div>
       <div class="sf-kpi-grid">
-        <button type="button" class="mgmt-kpi green sf-kpi" data-sf-kpi="opening" title="精确值：${W.fmtQty(summary.opening)}"><span class="l">上月结余</span><span class="v">${W.esc(mgmtCompact(summary.opening))}</span><span class="s">${effectiveStart === effectiveEnd ? `截至 ${W.esc(previousMonth)} 月末` : `区间期初截至 ${W.esc(previousMonth)} 月末`}</span></button>
-        <button type="button" class="mgmt-kpi blue sf-kpi" data-sf-kpi="purchase" title="精确值：${W.fmtQty(summary.purchase)}"><span class="l">${W.esc(labels.purchase)}</span><span class="v">${W.esc(mgmtCompact(summary.purchase))}</span><span class="s">${summary.purchaseCount} 笔已核准申领</span></button>
-        <button type="button" class="mgmt-kpi orange sf-kpi" data-sf-kpi="consumption" title="精确值：${W.fmtQty(summary.consumption)}"><span class="l">${W.esc(labels.consumption)}</span><span class="v">${W.esc(mgmtCompact(summary.consumption))}</span><span class="s">${summary.consumptionCount} 笔初始下发</span></button>
-        <button type="button" class="mgmt-kpi red sf-kpi" data-sf-kpi="consumptionWarn" title="消耗数量大于领用数量的物料月预警数"><span class="l">消耗异常</span><span class="v">${summary.consumptionWarningCount}</span><span class="s">消耗 &gt; 领用</span></button>
-        <button type="button" class="mgmt-kpi yellow sf-kpi" data-sf-kpi="backlogWarn" title="库存结余高于领用阈值或本月无领用的物料月预警数"><span class="l">库存积压预警</span><span class="v">${summary.backlogWarningCount}</span><span class="s">库存 &gt; 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}</span></button>
+        <button type="button" class="mgmt-kpi green sf-kpi" data-sf-kpi="opening" title="上月结余 ${W.fmtQty(summary.opening)}；截至 ${W.esc(previousMonth)} 月末"><span class="l">上月结余</span><span class="v">${W.esc(mgmtCompact(summary.opening))}</span></button>
+        <button type="button" class="mgmt-kpi blue sf-kpi" data-sf-kpi="purchase" title="本月请购 ${W.fmtQty(summary.purchase)}；${summary.purchaseCount} 笔已核准申领"><span class="l">${W.esc(labels.purchase)}</span><span class="v">${W.esc(mgmtCompact(summary.purchase))}</span></button>
+        <button type="button" class="mgmt-kpi orange sf-kpi" data-sf-kpi="consumption" title="当月消耗 ${W.fmtQty(summary.consumption)}；${summary.consumptionCount} 笔初始下发"><span class="l">${W.esc(labels.consumption)}</span><span class="v">${W.esc(mgmtCompact(summary.consumption))}</span></button>
+        <button type="button" class="mgmt-kpi red sf-kpi" data-sf-kpi="consumptionWarn" title="消耗异常 ${summary.consumptionWarningCount} 条；规则：当月消耗 &gt; 领用"><span class="l">消耗异常</span><span class="v">${summary.consumptionWarningCount}</span></button>
+        <button type="button" class="mgmt-kpi yellow sf-kpi" data-sf-kpi="backlogWarn" title="库存积压预警 ${summary.backlogWarningCount} 条；规则：库存结余 &gt; 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}，无领用且有库存也计入"><span class="l">库存积压预警</span><span class="v">${summary.backlogWarningCount}</span></button>
       </div>
       <div class="sf-stage-bar">
         <div class="sf-stage-crumbs">
           <span class="sf-stage-tag">L1 月度汇总</span>
           ${(FILTER.sfDrillMonth || FILTER.sfDrillDept) ? `<span>→</span><span class="sf-stage-tag l2">L2 ${W.esc(FILTER.sfDrillMonth || rangeText)} 部门汇总</span>` : ''}
           ${FILTER.sfDrillDept ? `<span>→</span><span class="sf-stage-tag l3">L3 ${W.esc(FILTER.sfDrillDept)} 物料明细</span>` : ''}
-          <span class="muted">行政用品 · ${W.esc(rangeText)}</span>
         </div>
         <div class="sf-stage-actions">
           ${FILTER.sfDrillMonth ? '<button type="button" class="btn sm" data-sf-back="month">返回区间汇总</button>' : ''}
@@ -3027,50 +3024,41 @@
       </div>
       <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-month">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag">L1</span> 月度汇总 <span class="muted">点击月份柱进入该月部门汇总</span></h3>${monthLegend}<span class="sf-chart-caption">本月请购在下、上月结余在上同一堆叠柱 · 消耗为相邻独立柱</span></div>
+          <div><h3><span class="sf-stage-tag">L1</span> 月度汇总</h3>${monthLegend}</div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="month">查看明细</button><button type="button" class="btn sm" data-sf-export="month">导出明细</button></div>
         </div>
         ${monthChart}
       </div>
       <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-dept">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总 <span class="muted">${W.esc(FILTER.sfDrillMonth ? FILTER.sfDrillMonth : rangeText)} · 点击部门柱进入物料明细</span></h3>${deptLegend}<span class="sf-chart-caption">请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 红点=消耗异常 · 积压预警见下方预警图表区</span></div>
+          <div><h3><span class="sf-stage-tag l2">L2</span> 部门汇总</h3>${deptLegend}</div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="dept">查看明细</button><button type="button" class="btn sm" data-sf-export="dept">导出明细</button></div>
         </div>
         ${deptChart}
       </div>
       <div class="card sf-stage-card" id="sf-stage-material">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细 <span class="muted">${FILTER.sfDrillDept ? `${W.esc(FILTER.sfDrillDept)} · ${W.esc(rangeText)}` : '选择部门后展示'}</span></h3>${FILTER.sfDrillDept ? materialLegend : ''}<span class="sf-chart-caption">${FILTER.sfDrillDept ? '请购量+结余为同一堆叠柱 · 消耗量为相邻柱 · 点击物料柱查看库存明细与预警原因' : '点击上方部门柱后展示该部门物料柱状图'}</span></div>
+          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细</h3>${FILTER.sfDrillDept ? materialLegend : ''}</div>
           ${FILTER.sfDrillDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-export="material">导出明细</button></div>' : ''}
         </div>
         ${materialCard}
       </div>
       <section class="card sf-warning-section" id="sf-warning-section" aria-label="独立预警图表区">
         <div class="sf-stage-head sf-warning-head">
-          <div>
-            <h3><span class="sf-stage-tag warn">预警图表区</span> 独立预警分析 <span class="muted">与主库存图表分区摆放，不穿插</span></h3>
-            <div class="sf-warning-rule-line">
-              <span class="tag red">消耗异常</span> 当月消耗 &gt; 领用
-              <span class="sf-rule-sep">·</span>
-              <span class="tag yellow">库存积压</span> 库存结余 &gt; 领用 × ${warningThreshold.toFixed(2)}（阈值 ${W.fmtQty(sfWarnPct())}% 可配置）
-            </div>
-          </div>
+          <div><h3><span class="sf-stage-tag warn">预警图表区</span></h3></div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warnings-view>查看预警明细</button><button type="button" class="btn sm" data-sf-warnings-export>导出预警明细</button></div>
         </div>
         <div class="sf-warning-filter-bar">
           <label>预警类型<select id="sfWarnType">${warningTypeOptions}</select></label>
           <label>部门<select id="sfWarnDept">${warningDeptOptions}</select></label>
           <button type="button" class="btn sm" id="sfWarnFilterReset">重置预警筛选</button>
-          <span class="sf-warning-count">当前预警明细 ${warningRows.length} 条 · 日期与顶部筛选联动</span>
         </div>
         <div class="mgmt-chart-grid sf-warning-chart-grid">
           <div class="sf-warning-chart-card">
             <div class="sf-stage-head">
               <div>
-                <h3><span class="sf-stage-tag warn">预警 A</span> 积压预警分布柱状图 <span class="muted">${warnDept ? `${W.esc(warnDept)} · 按物料下钻` : '默认按部门汇总 · 点击部门柱下钻物料'}</span></h3>
+                <h3><span class="sf-stage-tag warn">预警 A</span> 积压预警分布柱状图</h3>
                 ${warningLegend}
-                <span class="sf-chart-caption">纵轴为预警条数 · 柱体计数与悬停提示包含积压数量、库存/领用比、超出比例</span>
               </div>
               ${warnDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warn-back>返回部门分布</button></div>' : ''}
             </div>
@@ -3079,9 +3067,8 @@
           <div class="sf-warning-chart-card">
             <div class="sf-stage-head">
               <div>
-                <h3><span class="sf-stage-tag warn">预警 B</span> 库存积压趋势图 <span class="muted">库存/领用比 · 阈值 ${warningThreshold.toFixed(2)}（${W.fmtQty(sfWarnPct())}%）</span></h3>
+                <h3><span class="sf-stage-tag warn">预警 B</span> 库存积压趋势图</h3>
                 <div class="mgmt-chart-legend"><span><i class="mgmt-legend-line" style="background:#2563eb"></i>库存/领用比</span><span><i class="mgmt-legend-line" style="background:#f59e0b"></i>阈值参考线 ${warningThreshold.toFixed(2)}（${W.fmtQty(sfWarnPct())}%）</span></div>
-                <span class="sf-chart-caption">按顶部所选月份区间展示；线以上点/区间标黄，无领用月份用菱形提示</span>
               </div>
             </div>
             ${warningTrend}
@@ -3089,16 +3076,13 @@
         </div>
         <div class="sf-warning-table-card" id="sf-warning-detail">
           <div class="sf-stage-head">
-            <div>
-              <h3>预警明细 <span class="muted">点击任意行查看原始数值、计算过程与流转记录</span></h3>
-              <span class="sf-chart-caption">筛选：${W.esc(sfWarningScopeText({ kind: warningType, dept: warnDept }))} · ${W.esc(sfPeriodText(filters.start, filters.end))}</span>
-            </div>
+            <div><h3>预警明细</h3></div>
             <div class="sf-warning-count">共 ${warningRows.length} 条</div>
           </div>
           <div class="twrap sf-warning-table-wrap">
             <table class="sf-warning-table">
               <thead><tr><th>预警类型</th><th>月份</th><th>部门</th><th>物品 ID</th><th>物料名称</th><th class="num-cell">库存</th><th class="num-cell">领用</th><th class="num-cell">库存/领用比</th><th class="num-cell">超出比例</th><th>触发规则</th></tr></thead>
-              <tbody>${warningBody || '<tr><td colspan="10" class="empty">当前条件下暂无预警明细</td></tr>'}</tbody>
+              <tbody>${warningBody || '<tr><td colspan="10" class="empty">暂无数据</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -6046,7 +6030,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.50服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.51服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

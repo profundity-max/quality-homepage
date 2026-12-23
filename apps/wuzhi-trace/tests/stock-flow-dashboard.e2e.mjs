@@ -109,7 +109,16 @@ try {
   assert.equal(await page.locator('#pane-overview').count(), 0);
   assert.match(await page.locator('#tabs [data-tab="stockflow"]').textContent(), /总仪表盘/);
   assert.match(await page.locator('#pane-stockflow').textContent(), /总仪表盘/);
-  assert.match(await page.locator('#pane-stockflow').textContent(), /行政用品/);
+  assert.equal(await page.locator('.sf-filter-card .mgmt-filter-head h3').textContent(), '总仪表盘');
+  assert.equal(await page.locator('#pane-stockflow .mgmt-filter-head .muted').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .sf-filter-note').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .sf-chart-caption').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .sf-warning-rule-line').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .ov-multi-hint').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .mgmt-kpi .s').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .sf-stage-head h3 .muted').count(), 0);
+  assert.equal(await page.locator('#pane-stockflow .sf-stage-bar .muted').count(), 0);
+  assert.equal(await page.locator('#sf-warning-section .sf-warning-filter-bar .sf-warning-count').count(), 0);
   assert.ok(!(await page.locator('#pane-stockflow').textContent()).includes('OA测试物料'));
   assert.equal(await page.locator('#sfWarnPct').inputValue(), '15');
   assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
@@ -440,9 +449,9 @@ try {
   });
   await page.waitForFunction(() => document.querySelector('#sf-stage-month .mgmt-chart-empty'));
   await expectKpis(0, 0, 0, 0, 0);
-  assert.match(await page.locator('#sf-stage-month').textContent(), /暂无行政用品库存流转数据/);
+  assert.match(await page.locator('#sf-stage-month').textContent(), /暂无数据/);
   assert.equal(await page.locator('#sf-warning-section .mgmt-chart-empty').count(), 2);
-  assert.match(await page.locator('#sf-warning-section').textContent(), /当前条件下暂无预警明细/);
+  assert.match(await page.locator('#sf-warning-section').textContent(), /暂无数据/);
 
   assert.deepEqual(pageErrors, []);
   console.log('PASS 总仪表盘：实物流水口径、全量部门筛选、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
