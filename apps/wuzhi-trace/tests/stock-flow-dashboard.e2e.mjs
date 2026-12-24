@@ -194,14 +194,28 @@ try {
   assert.equal(await page.locator('#sf-stage-month circle[r="10"], #sf-stage-dept circle[r="10"]').count(), 0);
   assert.equal(Number(await pqeGroup.getAttribute('data-sf-purchase')), 12);
   assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-purchase').first().getAttribute('fill'), '#2563eb');
-  assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-closing').first().getAttribute('fill'), '#16a34a');
+  assert.equal(await page.locator('[data-sf-chart="dept"] .sf-stack-opening').first().getAttribute('fill'), '#16a34a');
   assert.equal(await page.locator('[data-sf-chart="dept"] .sf-bar-consumption').first().getAttribute('fill'), '#f59e0b');
+  assert.deepEqual(
+    (await page.locator('#sf-stage-dept .mgmt-chart-legend span').allTextContents()).map(text => text.trim()),
+    ['上月结余', '本月请购', '当月消耗']
+  );
   const qcPurchaseBox = await qcGroup.locator('.sf-stack-purchase').boundingBox();
-  const qcClosingBox = await qcGroup.locator('.sf-stack-closing').boundingBox();
-  assert.ok(qcPurchaseBox && qcClosingBox);
-  assert.ok(Math.abs(qcPurchaseBox.x - qcClosingBox.x) < 1.5);
-  assert.ok(qcClosingBox.y < qcPurchaseBox.y);
-  assert.ok(Math.abs(qcPurchaseBox.y - (qcClosingBox.y + qcClosingBox.height)) < 1.5);
+  const qcOpeningBox = await qcGroup.locator('.sf-stack-opening').boundingBox();
+  assert.ok(qcPurchaseBox && qcOpeningBox);
+  assert.equal(await qcGroup.locator('.sf-stack-opening').getAttribute('data-sf-series'), 'opening');
+  assert.ok(Math.abs(qcPurchaseBox.x - qcOpeningBox.x) < 1.5);
+  assert.ok(qcOpeningBox.y < qcPurchaseBox.y, '部门图应为本月请购在下、上月结余在上');
+  assert.ok(Math.abs(qcPurchaseBox.y - (qcOpeningBox.y + qcOpeningBox.height)) < 1.5);
+  const qcBarLabels = (await qcGroup.locator('.mgmt-bar-label').allTextContents()).map(text => text.trim());
+  assert.ok(qcBarLabels.includes('40'), '部门图堆叠应为上月结余 10 + 本月请购 30');
+  assert.ok(qcBarLabels.includes('10'));
+  assert.ok(!qcBarLabels.includes('36'), '部门图不应使用本月结余 6 参与堆叠');
+  const qcTip = await qcGroup.locator('.sf-stack-purchase').getAttribute('data-mgmt-tip');
+  assert.match(qcTip, /上月结余 10/);
+  assert.match(qcTip, /本月请购 30/);
+  assert.match(qcTip, /当月消耗 13/);
+  assert.doesNotMatch(qcTip, /本月结余|期末结余/);
 
   await qcGroup.locator('.sf-stack-purchase').click();
   await page.waitForFunction(() => document.querySelector('#sf-stage-material svg[data-sf-chart="material"]'));
@@ -220,25 +234,26 @@ try {
   assert.equal(Number(await maskGroup.getAttribute('data-sf-closing')), 0);
   assert.equal(Number(await maskGroup.getAttribute('data-sf-cons-warn')), 1);
   assert.equal(await glovesGroup.locator('.sf-stack-purchase').getAttribute('fill'), '#2563eb');
-  assert.equal(await glovesGroup.locator('.sf-stack-closing').getAttribute('fill'), '#16a34a');
+  assert.equal(await glovesGroup.locator('.sf-stack-opening').getAttribute('fill'), '#16a34a');
   assert.equal(await glovesGroup.locator('.sf-bar-consumption').getAttribute('fill'), '#f59e0b');
   assert.equal(await glovesGroup.locator('.sf-material-purchase-label').textContent(), '20');
-  assert.equal(await glovesGroup.locator('.sf-material-closing-label').textContent(), '6');
+  assert.equal(await glovesGroup.locator('.sf-material-opening-label').textContent(), '10');
+  assert.equal(Number(await glovesGroup.getAttribute('data-sf-closing')), 6);
   assert.equal(await glovesGroup.locator('.sf-material-consumption-label').textContent(), '5');
   assert.equal(await maskGroup.locator('.sf-material-purchase-label').textContent(), '10');
-  assert.equal(await maskGroup.locator('.sf-material-closing-label').textContent(), '0');
-  assert.match(await maskGroup.locator('.sf-material-closing-label').getAttribute('class'), /sf-material-outside-label/);
-  assert.equal(await maskGroup.locator('.sf-material-closing-label').getAttribute('style'), null);
+  assert.equal(await maskGroup.locator('.sf-material-opening-label').textContent(), '0');
+  assert.match(await maskGroup.locator('.sf-material-opening-label').getAttribute('class'), /sf-material-outside-label/);
+  assert.equal(await maskGroup.locator('.sf-material-opening-label').getAttribute('style'), null);
   assert.equal(await maskGroup.locator('.sf-material-consumption-label').textContent(), '8');
   assert.equal(await glovesGroup.locator('.mgmt-bar-label').count(), 3);
   assert.equal(await maskGroup.locator('.mgmt-bar-label').count(), 3);
   assert.equal(await glovesGroup.locator('.sf-material-values').count(), 0);
   const materialPurchaseStyle = await glovesGroup.locator('.sf-material-purchase-label').getAttribute('style');
-  const materialClosingStyle = await glovesGroup.locator('.sf-material-closing-label').getAttribute('style');
+  const materialOpeningStyle = await glovesGroup.locator('.sf-material-opening-label').getAttribute('style');
   assert.match(materialPurchaseStyle, /fill:#fff/);
   assert.doesNotMatch(materialPurchaseStyle, /stroke|paint-order/);
-  assert.match(materialClosingStyle, /fill:#fff/);
-  assert.doesNotMatch(materialClosingStyle, /stroke|paint-order/);
+  assert.match(materialOpeningStyle, /fill:#fff/);
+  assert.doesNotMatch(materialOpeningStyle, /stroke|paint-order/);
   assert.match(await glovesGroup.locator('.sf-material-consumption-label').getAttribute('style'), /fill:#f59e0b/);
   const compactLabels = await page.evaluate(() => {
     const html = window.WZ.testHooks.sfMaterialChart([{
@@ -249,33 +264,33 @@ try {
     host.innerHTML = html;
     return {
       purchase: [...host.querySelectorAll('.sf-material-purchase-label')].map(node => node.textContent.trim()),
-      closing: [...host.querySelectorAll('.sf-material-closing-label')].map(node => node.textContent.trim()),
+      opening: [...host.querySelectorAll('.sf-material-opening-label')].map(node => node.textContent.trim()),
       consumption: [...host.querySelectorAll('.sf-material-consumption-label')].map(node => node.textContent.trim()),
-      styles: [...host.querySelectorAll('.sf-material-purchase-label, .sf-material-closing-label')].map(node => node.getAttribute('style') || '')
+      styles: [...host.querySelectorAll('.sf-material-purchase-label, .sf-material-opening-label')].map(node => node.getAttribute('style') || '')
     };
   });
   assert.deepEqual(compactLabels.purchase, ['1']);
-  assert.deepEqual(compactLabels.closing, ['0']);
+  assert.deepEqual(compactLabels.opening, ['0']);
   assert.deepEqual(compactLabels.consumption, ['0']);
   assert.ok(compactLabels.styles.every(style => !/stroke|paint-order/.test(style)));
   const glovesTip = await glovesGroup.locator('.sf-stack-purchase').getAttribute('data-mgmt-tip');
   assert.match(glovesTip, /上月结余 10/);
   assert.match(glovesTip, /本月请购 20/);
   assert.match(glovesTip, /当月消耗 5/);
-  assert.match(glovesTip, /本月结余 6/);
+  assert.doesNotMatch(glovesTip, /本月结余/);
   assert.equal(await page.evaluate(() => window.WZ.testHooks.sfIntQty(1234)), '1,234');
   assert.equal(await page.evaluate(() => window.WZ.testHooks.sfIntQty(1234567)), '1,234,567');
   const glovesPurchaseBox = await glovesGroup.locator('.sf-stack-purchase').boundingBox();
-  const glovesClosingBox = await glovesGroup.locator('.sf-stack-closing').boundingBox();
+  const glovesOpeningBox = await glovesGroup.locator('.sf-stack-opening').boundingBox();
   const glovesPurchaseLabelBox = await glovesGroup.locator('.sf-material-purchase-label').boundingBox();
-  const glovesClosingLabelBox = await glovesGroup.locator('.sf-material-closing-label').boundingBox();
+  const glovesOpeningLabelBox = await glovesGroup.locator('.sf-material-opening-label').boundingBox();
   const maskConsumptionBox = await maskGroup.locator('.sf-bar-consumption').boundingBox();
   const maskConsumptionLabelBox = await maskGroup.locator('.sf-material-consumption-label').boundingBox();
-  assert.ok(glovesPurchaseBox && glovesClosingBox && glovesPurchaseLabelBox && glovesClosingLabelBox && maskConsumptionBox && maskConsumptionLabelBox);
-  assert.ok(Math.abs(glovesPurchaseBox.x - glovesClosingBox.x) < 1.5);
-  assert.ok(glovesClosingBox.y < glovesPurchaseBox.y);
+  assert.ok(glovesPurchaseBox && glovesOpeningBox && glovesPurchaseLabelBox && glovesOpeningLabelBox && maskConsumptionBox && maskConsumptionLabelBox);
+  assert.ok(Math.abs(glovesPurchaseBox.x - glovesOpeningBox.x) < 1.5);
+  assert.ok(glovesOpeningBox.y < glovesPurchaseBox.y);
   assert.ok(glovesPurchaseLabelBox.y > glovesPurchaseBox.y && glovesPurchaseLabelBox.y < glovesPurchaseBox.y + glovesPurchaseBox.height);
-  assert.ok(glovesClosingLabelBox.y > glovesClosingBox.y && glovesClosingLabelBox.y < glovesClosingBox.y + glovesClosingBox.height);
+  assert.ok(glovesOpeningLabelBox.y > glovesOpeningBox.y && glovesOpeningLabelBox.y < glovesOpeningBox.y + glovesOpeningBox.height);
   assert.ok(maskConsumptionLabelBox.y < maskConsumptionBox.y);
   assert.equal(await page.locator('[data-sf-export="material"]').count(), 1);
   assert.equal(await page.locator('[data-sf-export="month"]').count(), 1);

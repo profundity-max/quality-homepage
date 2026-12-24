@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.58 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.59 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -876,7 +876,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.58 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.59 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -1967,11 +1967,13 @@
     { name: '品质办公室', children: [] }
   ];
   const SF_DEPARTMENT_ORDER = SF_DEPARTMENT_TREE.flatMap(node => [node.name, ...node.children]);
-  const SF_DEPT_SERIES = [
-    { key: 'purchase', label: '请购量', color: SF_COLORS.purchase },
-    { key: 'closing', label: '结余', color: SF_COLORS.opening },
-    { key: 'consumption', label: '消耗量', color: SF_COLORS.consumption }
-  ];
+  function sfStageLegend(labels) {
+    return mgmtLegend([
+      { label: labels.opening, color: SF_COLORS.opening },
+      { label: labels.purchase, color: SF_COLORS.purchase },
+      { label: labels.consumption, color: SF_COLORS.consumption }
+    ], 'dot');
+  }
 
   function sfWarnPct() {
     const value = Number(FILTER.sfWarnPct);
@@ -2534,10 +2536,11 @@
     const isMaterial = kind === 'material';
     const selectedKey = options.selectedKey || '';
     const emptyText = options.emptyText || '所选条件下暂无数据';
+    const labels = options.labels || sfPeriodLabels(W.thisMonth(), W.thisMonth());
     if (!rows.length) return mgmtChartEmpty(emptyText);
     const width = Math.max(isMaterial ? 900 : 1000, rows.length * (isMaterial ? 155 : 165) + 130), height = 380, left = 72, right = 24, top = 58, bottom = isMaterial ? 68 : 54;
     const plotW = width - left - right, plotH = height - top - bottom;
-    const scale = mgmtAxisScale(Math.max(1, ...rows.flatMap(row => [Math.max(0, row.purchase) + Math.max(0, row.closing), Math.max(0, row.consumption)])));
+    const scale = mgmtAxisScale(Math.max(1, ...rows.flatMap(row => [Math.max(0, row.purchase) + Math.max(0, row.opening), Math.max(0, row.consumption)])));
     const yAt = value => top + plotH - (Math.max(0, W.num(value)) / scale.max) * plotH;
     const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
     const groupW = plotW / rows.length;
@@ -2550,48 +2553,47 @@
       const label = isMaterial ? `${row.materialName}${row.materialCode ? ' · ' + row.materialCode : ''}` : row.dept;
       const key = isMaterial ? row.key : row.dept;
       const purchase = Math.max(0, W.num(row.purchase));
-      const closing = Math.max(0, W.num(row.closing));
+      const opening = Math.max(0, W.num(row.opening));
       const consumption = Math.max(0, W.num(row.consumption));
       const purchaseY = yAt(purchase), purchaseH = Math.max(0, yAt(0) - purchaseY);
-      const closingY = yAt(purchase + closing), closingH = Math.max(0, purchaseY - closingY);
+      const openingY = yAt(purchase + opening), openingH = Math.max(0, purchaseY - openingY);
       const consumptionY = yAt(consumption), consumptionH = Math.max(0, yAt(0) - consumptionY);
       const warningText = sfWarningTip(row.consumptionWarningCount, row.backlogWarningCount);
-      const tip = isMaterial
-        ? `${label} · 上月结余 ${sfIntQty(row.opening)} · 本月请购 ${sfIntQty(row.purchase)} · 当月消耗 ${sfIntQty(row.consumption)} · 本月结余 ${sfIntQty(row.closing)}${warningText ? ' · ' + warningText : ''}`
-        : `${label} · 期初结余 ${W.fmtQty(row.opening)} · 请购量 ${W.fmtQty(row.purchase)} · 实收 ${W.fmtQty(row.receipts)} · 消耗量 ${W.fmtQty(row.consumption)} · 领用 ${W.fmtQty(row.claim)} · 期末结余 ${W.fmtQty(row.closing)}${warningText ? ' · ' + warningText : ''}`;
-      const total = purchase + closing;
-      const stackLabel = !isMaterial && total > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, closingY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : '';
+      const qty = isMaterial ? sfIntQty : W.fmtQty;
+      const tip = `${label} · ${labels.opening} ${qty(opening)} · ${labels.purchase} ${qty(purchase)} · ${labels.consumption} ${qty(consumption)}${warningText ? ' · ' + warningText : ''}`;
+      const total = purchase + opening;
+      const stackLabel = !isMaterial && total > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, openingY - 7)}" text-anchor="middle">${W.esc(mgmtCompact(total))}</text>` : '';
       let purchaseLabel = '';
-      let closingLabel = '';
+      let openingLabel = '';
       if (isMaterial) {
         const purchaseInside = purchase > 0 && purchaseH >= 18;
-        const closingInside = closing > 0 && closingH >= 18;
+        const openingInside = opening > 0 && openingH >= 18;
         if (purchaseInside) {
           purchaseLabel += `<text class="mgmt-bar-label sf-material-purchase-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(sfIntQty(purchase))}</text>`;
         }
-        if (closingInside) {
-          closingLabel += `<text class="mgmt-bar-label sf-material-closing-label" x="${xStart + barW / 2}" y="${closingY + closingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(sfIntQty(closing))}</text>`;
+        if (openingInside) {
+          openingLabel += `<text class="mgmt-bar-label sf-material-opening-label" x="${xStart + barW / 2}" y="${openingY + openingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(sfIntQty(opening))}</text>`;
         }
         const clampLabelY = value => Math.max(top + 12, Math.min(yAt(0) - 8, value));
         let purchaseOutsideY = clampLabelY(purchaseY + purchaseH / 2 + 4);
-        let closingOutsideY = clampLabelY(closingY + closingH / 2 + 4);
-        if (!purchaseInside && !closingInside && Math.abs(purchaseOutsideY - closingOutsideY) < 13) {
-          const base = Math.min(yAt(0) - 8, Math.max(purchaseOutsideY, closingOutsideY));
+        let openingOutsideY = clampLabelY(openingY + openingH / 2 + 4);
+        if (!purchaseInside && !openingInside && Math.abs(purchaseOutsideY - openingOutsideY) < 13) {
+          const base = Math.min(yAt(0) - 8, Math.max(purchaseOutsideY, openingOutsideY));
           purchaseOutsideY = base;
-          closingOutsideY = Math.max(top + 12, base - 13);
+          openingOutsideY = Math.max(top + 12, base - 13);
         }
         if (!purchaseInside) {
           purchaseLabel += `<text class="mgmt-bar-label sf-material-purchase-label sf-material-outside-label" x="${xStart - 6}" y="${purchaseOutsideY}" text-anchor="end">${W.esc(sfIntQty(purchase))}</text>`;
         }
-        if (!closingInside) {
-          closingLabel += `<text class="mgmt-bar-label sf-material-closing-label sf-material-outside-label" x="${xStart - 6}" y="${closingOutsideY}" text-anchor="end">${W.esc(sfIntQty(closing))}</text>`;
+        if (!openingInside) {
+          openingLabel += `<text class="mgmt-bar-label sf-material-opening-label sf-material-outside-label" x="${xStart - 6}" y="${openingOutsideY}" text-anchor="end">${W.esc(sfIntQty(opening))}</text>`;
         }
       } else {
         purchaseLabel = purchase > 0 && purchaseH >= 20
           ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${purchaseY + purchaseH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(purchase))}</text>`
           : '';
-        closingLabel = closing > 0 && closingH >= 20
-          ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${closingY + closingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(closing))}</text>`
+        openingLabel = opening > 0 && openingH >= 20
+          ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${openingY + openingH / 2 + 4}" text-anchor="middle" style="fill:#fff">${W.esc(mgmtCompact(opening))}</text>`
           : '';
       }
       const consumptionLabel = isMaterial
@@ -2608,21 +2610,21 @@
       return `<g class="${groupClass} sf-clickable ${selectedKey === key ? 'sf-selected' : ''}" ${clickAttr} data-sf-key="${W.esc(key)}" data-sf-opening="${row.opening}" data-sf-purchase="${row.purchase}" data-sf-receipts="${row.receipts}" data-sf-consumption="${row.consumption}" data-sf-claim="${row.claim}" data-sf-closing="${row.closing}" data-sf-cons-warn="${row.consumptionWarningCount}" data-sf-backlog-warn="${row.backlogWarningCount}">
         ${warningDots}
         <rect class="mgmt-bar sf-stack-purchase" data-sf-series="purchase" x="${xStart}" y="${purchaseY}" width="${barW}" height="${purchaseH}" rx="3" fill="${SF_COLORS.purchase}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
-        <rect class="mgmt-bar sf-stack-closing" data-sf-series="closing" x="${xStart}" y="${closingY}" width="${barW}" height="${closingH}" rx="3" fill="${SF_COLORS.opening}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
+        <rect class="mgmt-bar sf-stack-opening" data-sf-series="opening" x="${xStart}" y="${openingY}" width="${barW}" height="${openingH}" rx="3" fill="${SF_COLORS.opening}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
         <rect class="mgmt-bar sf-bar-consumption" data-sf-series="consumption" x="${xStart + barW + gap}" y="${consumptionY}" width="${barW}" height="${consumptionH}" rx="3" fill="${SF_COLORS.consumption}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
-        ${stackLabel}${purchaseLabel}${closingLabel}${consumptionLabel}
+        ${stackLabel}${purchaseLabel}${openingLabel}${consumptionLabel}
         <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - (isMaterial ? 22 : 18)}" text-anchor="middle"><title>${W.esc(label)}</title>${W.esc(chartLabel)}</text>
       </g>`;
     }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="${kind}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${isMaterial ? '行政用品部门物料请购、结余与消耗堆叠柱' : '行政用品部门请购、结余与消耗堆叠柱'}">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="${kind}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${isMaterial ? `行政用品部门物料${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱` : `行政用品部门${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱`}">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
-  function sfDeptChart(rows, selectedDept) {
-    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '暂无数据' });
+  function sfDeptChart(rows, selectedDept, labels) {
+    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '暂无数据', labels });
   }
 
-  function sfMaterialChart(rows, selectedKey) {
-    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据' });
+  function sfMaterialChart(rows, selectedKey, labels) {
+    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据', labels });
   }
 
   function sfWarningTurnoverChart(flow, start, end, warnPct, warningRows, dept) {
@@ -2965,11 +2967,12 @@
     const deptOptions = sfDeptTreeOptionsHtml(allDepts, selectedDepts);
     const deptSummary = sfDeptSummaryLabel([...selectedDepts], allDepts);
     const monthChart = sfMonthChart(flow.monthlyRows, FILTER.sfDrillMonth, flow.warnings);
-    const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept);
+    const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept, labels);
     const monthLegend = mgmtLegend([{ label: '上月结余', color: SF_COLORS.opening }, { label: '本月请购', color: SF_COLORS.purchase }, { label: '当月消耗', color: SF_COLORS.consumption }], 'dot');
-    const deptLegend = mgmtLegend(SF_DEPT_SERIES, 'dot');
-    const materialLegend = mgmtLegend(SF_DEPT_SERIES, 'dot');
-    const materialChart = FILTER.sfDrillDept ? sfMaterialChart(materialRows, '') : '';
+    const stageLegend = sfStageLegend(labels);
+    const deptLegend = stageLegend;
+    const materialLegend = stageLegend;
+    const materialChart = FILTER.sfDrillDept ? sfMaterialChart(materialRows, '', labels) : '';
     const materialCard = FILTER.sfDrillDept
       ? materialChart
       : '<div class="mgmt-chart-empty">暂无数据</div>';
@@ -6371,7 +6374,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.58服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.59服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
