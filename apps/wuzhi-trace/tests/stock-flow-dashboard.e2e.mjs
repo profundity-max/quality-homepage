@@ -103,7 +103,7 @@ try {
     await page.locator('#sfDeptApply').click();
   };
   await expectKpis(17, 42, 13, 1, 2);
-  assert.equal(await page.locator('#tabs button').count(), 8);
+  assert.equal(await page.locator('#tabs button').count(), 9);
   assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
   assert.equal(await page.locator('#tabs [data-tab="overview"]').count(), 0);
   assert.equal(await page.locator('#pane-overview').count(), 0);
