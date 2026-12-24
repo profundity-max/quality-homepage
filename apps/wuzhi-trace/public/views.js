@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.55 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.56 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -12,17 +12,7 @@
     } else
       localStorage.setItem('WZ_STOCK_FLOW_CFG', JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: 15 }));
   } catch (e) { }
-  const ML_CFG_VERSION = 1;
-  let mlSavedThreshold = 15;
-  try {
-    const mlCfg = JSON.parse(localStorage.getItem('WZ_MONTH_LEDGER_CFG') || 'null');
-    if (mlCfg && Number(mlCfg.version) === ML_CFG_VERSION && Number.isFinite(Number(mlCfg.backlogPct))) {
-      mlSavedThreshold = Math.max(0, Math.min(500, Number(mlCfg.backlogPct)));
-    } else {
-      localStorage.setItem('WZ_MONTH_LEDGER_CFG', JSON.stringify({ version: ML_CFG_VERSION, backlogPct: 15 }));
-    }
-  } catch (e) { }
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', mlStart: '', mlEnd: '', mlMonth: '', mlDept: '', mlMaterial: '', mlThreshold: mlSavedThreshold, ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'stockflow';
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
@@ -111,7 +101,7 @@
   }
 
   /* ---------------- 页签切换 ---------------- */
-  const VISIBLE_TABS = ['stockflow', 'monthledger', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
+  const VISIBLE_TABS = ['stockflow', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
   function switchTab(t) {
     const target = VISIBLE_TABS.includes(t) ? t : 'stockflow';
     curTab = target;
@@ -885,7 +875,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.55 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.56 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -2447,13 +2437,13 @@
 
   function sfWarningTip(consumptionCount, backlogCount) {
     const parts = [];
-    if (consumptionCount) parts.push(`消耗异常 ${consumptionCount} 条`);
+    if (consumptionCount) parts.push(`超领 ${consumptionCount} 条`);
     if (backlogCount) parts.push(`积压预警 ${backlogCount} 条`);
     return parts.length ? `${parts.join('，')}，点击查看预警区` : '';
   }
 
   function sfWarningTypeLabel(kind) {
-    return kind === 'consumption' ? '消耗异常' : kind === 'backlog' ? '库存积压' : '全部预警';
+    return kind === 'consumption' ? '超领' : kind === 'backlog' ? '积压' : '全部预警';
   }
 
   function sfWarningRatioValue(item) {
@@ -2492,7 +2482,7 @@
 
   function sfWarningDots(centerX, consumptionCount, label) {
     if (!consumptionCount) return '';
-    const tip = `${label ? `${label} · ` : ''}消耗异常 ${consumptionCount} 条，点击查看预警区`;
+    const tip = `${label ? `${label} · ` : ''}超领 ${consumptionCount} 条，点击查看预警区`;
     return `<g class="sf-clickable" data-sf-warning-jump="1" data-sf-warn-kind="consumption" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title><circle class="sf-warning-dot" data-sf-warn-kind="consumption" cx="${centerX}" cy="31" r="4" fill="${SF_COLORS.danger}"/></g>`;
   }
 
@@ -2604,122 +2594,96 @@
     return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据' });
   }
 
-  function sfWarningDistributionRows(flow, start, end, dept) {
-    const source = flow.warnings.filter(item => item.month >= start && item.month <= end && (!dept || item.dept === dept));
-    const grouped = new Map();
-    for (const item of source) {
-      const key = dept ? item.materialId : item.dept;
-      const label = dept ? `${item.materialName} · ${item.materialId || '未填写 ID'}` : item.dept;
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          key: key || label,
-          label,
-          dept: item.dept,
-          materialId: dept ? item.materialId : '',
-          materialCode: dept ? item.materialCode : '',
-          materialName: dept ? item.materialName : '',
-          consumptionCount: 0,
-          backlogCount: 0,
-          backlogQty: 0,
-          maxRatio: null,
-          maxExcessPct: null,
-          noClaim: false
-        });
-      }
-      const row = grouped.get(key);
-      if (item.kind === 'consumption') {
-        row.consumptionCount += 1;
-      } else {
-        row.backlogCount += 1;
-        row.backlogQty += W.num(item.closing);
-        if (W.num(item.claim) > 0) {
-          const ratio = W.num(item.closing) / W.num(item.claim);
-          row.maxRatio = row.maxRatio == null ? ratio : Math.max(row.maxRatio, ratio);
-          if (item.excessPct != null) row.maxExcessPct = row.maxExcessPct == null ? item.excessPct : Math.max(row.maxExcessPct, item.excessPct);
-        } else {
-          row.noClaim = true;
-        }
-      }
-    }
-    return [...grouped.values()].sort((a, b) => (b.consumptionCount + b.backlogCount) - (a.consumptionCount + a.backlogCount) || a.label.localeCompare(b.label, 'zh-CN'));
-  }
-
-  function sfWarningDistributionChart(flow, start, end, dept, warnPct) {
-    const rows = sfWarningDistributionRows(flow, start, end, dept);
-    if (!rows.length) return mgmtChartEmpty('暂无数据');
-    const maxCount = Math.max(1, ...rows.flatMap(row => [row.consumptionCount, row.backlogCount]));
-    const scale = maxCount <= 5 ? { max: maxCount, ticks: Array.from({ length: maxCount + 1 }, (_, index) => index) } : mgmtAxisScale(maxCount);
-    const width = Math.max(900, rows.length * 150 + 130), height = 360, left = 64, right = 24, top = 42, bottom = 58;
-    const plotW = width - left - right, plotH = height - top - bottom;
-    const yAt = value => top + plotH - (Math.max(0, W.num(value)) / scale.max) * plotH;
-    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(String(value))}</text>`).join('');
-    const groupW = plotW / rows.length;
-    const barW = Math.min(30, Math.max(14, groupW * 0.2));
-    const gap = 8;
-    const pairW = barW * 2 + gap;
-    const bars = rows.map((row, index) => {
-      const centerX = left + groupW * (index + 0.5);
-      const xStart = centerX - pairW / 2;
-      const consumptionY = yAt(row.consumptionCount), consumptionH = Math.max(0, yAt(0) - consumptionY);
-      const backlogY = yAt(row.backlogCount), backlogH = Math.max(0, yAt(0) - backlogY);
-      const ratioText = row.maxRatio != null ? row.maxRatio.toFixed(2) : row.noClaim ? '无领用' : '—';
-      const excessText = row.maxExcessPct != null ? `${row.maxExcessPct.toFixed(1)}%` : row.noClaim ? '无领用' : '—';
-      const tip = `${row.label}${dept && row.materialCode ? ` · 存货编码 ${row.materialCode}` : ''} · 消耗异常 ${row.consumptionCount} 条 · 积压预警 ${row.backlogCount} 条 · 积压数量 ${W.fmtQty(row.backlogQty)} · 库存/领用比 ${ratioText} · 超出比例 ${excessText} · 阈值 ${warnPct}%`;
-      const drill = dept
-        ? `data-sf-warn-drill="material" data-sf-warn-dept="${W.esc(dept)}" data-sf-warn-material="${W.esc(row.materialId)}" data-sf-warn-label="${W.esc(row.label)}"`
-        : `data-sf-warn-drill="dept" data-sf-warn-dept="${W.esc(row.dept)}"`;
-      const redLabel = row.consumptionCount > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW / 2}" y="${Math.max(17, consumptionY - 6)}" text-anchor="middle">${row.consumptionCount}</text>` : '';
-      const yellowLabel = row.backlogCount > 0 ? `<text class="mgmt-bar-label" x="${xStart + barW + gap + barW / 2}" y="${Math.max(17, backlogY - 6)}" text-anchor="middle">${row.backlogCount}</text>` : '';
-      return `<g class="sf-warning-group sf-clickable" ${drill} data-sf-warn-key="${W.esc(row.key)}" data-sf-warn-count="${row.consumptionCount + row.backlogCount}" data-mgmt-tip="${W.esc(tip)}">
-        <rect class="mgmt-bar sf-warning-cons-bar" data-sf-warn-series="consumption" x="${xStart}" y="${consumptionY}" width="${barW}" height="${consumptionH}" rx="3" fill="${SF_COLORS.danger}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
-        <rect class="mgmt-bar sf-warning-backlog-bar" data-sf-warn-series="backlog" x="${xStart + barW + gap}" y="${backlogY}" width="${barW}" height="${backlogH}" rx="3" fill="${SF_COLORS.backlog}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
-        ${redLabel}${yellowLabel}
-        <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - 20}" text-anchor="middle">${W.esc(invShortName(row.label, dept ? 18 : 14))}</text>
-      </g>`;
-    }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="warning-distribution" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="预警分布柱状图：红色消耗异常与黄色库存积压">${grid}${bars}<text x="${left}" y="20" class="mgmt-axis-label">预警条数</text></svg></div><div class="mgmt-chart-tooltip"></div></div>`;
-  }
-
-  function sfWarningTrendChart(flow, start, end, warnPct) {
-    const points = flow.monthlyRows.filter(row => row.month >= start && row.month <= end).map((row, index) => {
-      const ratio = W.num(row.claim) > 0 ? W.num(row.closing) / W.num(row.claim) : null;
-      const noClaim = W.num(row.claim) === 0 && W.num(row.closing) > 0;
-      const threshold = 1 + warnPct / 100;
-      return { ...row, index, ratio, noClaim, risk: ratio != null ? ratio > threshold : noClaim };
-    });
-    if (!points.length || points.every(row => row.ratio == null && !row.noClaim)) return mgmtChartEmpty('暂无数据');
+  function sfWarningTurnoverChart(flow, start, end, warnPct, warningRows, dept) {
     const threshold = 1 + warnPct / 100;
+    const monthlyRows = (flow.monthlyRows || []).filter(row => row.month >= start && row.month <= end);
+    if (!monthlyRows.length) return mgmtChartEmpty('暂无数据');
+    const chartWarnings = sfFilterWarningRows(warningRows, { start, end, dept });
+    const points = monthlyRows.map((row, index) => {
+      let closing = W.num(row.closing);
+      let claim = W.num(row.claim);
+      if (dept) {
+        const deptRows = (flow.deptRowsByMonth.get(row.month) || []).filter(item => item.dept === dept);
+        closing = deptRows.reduce((sum, item) => sum + W.num(item.closing), 0);
+        claim = deptRows.reduce((sum, item) => sum + W.num(item.claim), 0);
+      }
+      const ratio = claim > 0 ? closing / claim : null;
+      const noClaim = claim === 0 && closing > 0;
+      const excessPct = ratio != null ? (ratio - 1) * 100 : null;
+      const monthWarnings = chartWarnings.filter(item => item.month === row.month);
+      const consumptionCount = monthWarnings.filter(item => item.kind === 'consumption').length;
+      const backlogCount = monthWarnings.filter(item => item.kind === 'backlog').length;
+      const hasConsumption = consumptionCount > 0;
+      const hasBacklog = backlogCount > 0 || noClaim;
+      const warningKinds = [hasConsumption ? '超领' : '', hasBacklog ? '积压' : ''].filter(Boolean);
+      return { ...row, index, closing, claim, ratio, noClaim, excessPct, consumptionCount, backlogCount, hasConsumption, hasBacklog, warningKinds };
+    });
+    if (!points.some(row => row.ratio != null || row.noClaim || row.consumptionCount > 0 || row.backlogCount > 0)) {
+      return mgmtChartEmpty('暂无数据');
+    }
     const finite = points.filter(row => row.ratio != null);
     const scale = mgmtAxisScale(Math.max(threshold * 1.25, ...finite.map(row => row.ratio), 0.5));
-    const width = Math.max(820, points.length * 100 + 140), height = 350, left = 64, right = 24, top = 42, bottom = 50;
-    const plotW = width - left - right, plotH = height - top - bottom;
+    const width = Math.max(840, points.length * 128 + 150);
+    const height = 360;
+    const left = 68;
+    const right = 30;
+    const top = 58;
+    const bottom = 54;
+    const plotW = width - left - right;
+    const plotH = height - top - bottom;
     const yAt = value => top + plotH - (Math.max(0, W.num(value)) / scale.max) * plotH;
     const xAt = index => points.length <= 1 ? left + plotW / 2 : left + index * plotW / (points.length - 1);
     const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(Number(value.toFixed(2)))}</text>`).join('');
+    const yAxisTitle = `<text class="mgmt-axis-label" x="17" y="${top + plotH / 2}" transform="rotate(-90 17 ${top + plotH / 2})" text-anchor="middle">库存/领用比</text>`;
     const thresholdY = yAt(threshold);
-    const thresholdLine = `<line class="sf-threshold-line" x1="${left}" y1="${thresholdY}" x2="${width - right}" y2="${thresholdY}" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="6 4"/><text x="${width - right}" y="${Math.max(14, thresholdY - 7)}" text-anchor="end" class="mgmt-axis-label" style="fill:#b45309;font-weight:700">阈值 ${threshold.toFixed(2)}（${W.esc(W.fmtQty(warnPct))}%）</text>`;
+    const thresholdLine = `<line class="sf-threshold-line" x1="${left}" y1="${thresholdY}" x2="${width - right}" y2="${thresholdY}" stroke="#f59e0b" stroke-width="2"/><text x="${width - right}" y="${Math.max(14, thresholdY - 7)}" text-anchor="end" class="mgmt-axis-label" style="fill:#b45309;font-weight:700">阈值 ${threshold.toFixed(2)}</text>`;
     const segments = [];
-    for (let index = 1; index < finite.length; index += 1) {
-      const a = finite[index - 1], b = finite[index];
-      if (b.index !== a.index + 1) continue;
-      segments.push(`<line x1="${xAt(a.index)}" y1="${yAt(a.ratio)}" x2="${xAt(b.index)}" y2="${yAt(b.ratio)}" stroke="${a.risk || b.risk ? '#f59e0b' : '#2563eb'}" stroke-width="2.5" stroke-linecap="round"/>`);
+    for (let index = 1; index < points.length; index += 1) {
+      const previous = points[index - 1];
+      const current = points[index];
+      if (previous.ratio == null || current.ratio == null) continue;
+      segments.push(`<line class="sf-turnover-line" x1="${xAt(previous.index)}" y1="${yAt(previous.ratio)}" x2="${xAt(current.index)}" y2="${yAt(current.ratio)}" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round"/>`);
     }
-    const sameYear = new Set(points.map(row => row.month.slice(0, 4))).size === 1;
     const marks = points.map(row => {
       const x = xAt(row.index);
-      const tip = `${row.month} · 库存/领用比 ${row.ratio != null ? row.ratio.toFixed(2) : '无领用'} · 库存结余 ${W.fmtQty(row.closing)} · 领用 ${W.fmtQty(row.claim)} · 积压预警 ${row.backlogWarningCount} 条 · 消耗异常 ${row.consumptionWarningCount} 条`;
-      if (row.ratio != null) {
-        const y = yAt(row.ratio);
-        return `<circle class="sf-trend-point" data-sf-month="${W.esc(row.month)}" data-sf-ratio="${row.ratio.toFixed(2)}" data-sf-risk="${row.risk ? '1' : '0'}" cx="${x}" cy="${y}" r="5" fill="${row.risk ? '#f59e0b' : '#2563eb'}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></circle>`;
+      const ratioText = row.ratio != null ? row.ratio.toFixed(2) : row.noClaim ? '无领用' : '—';
+      const excessText = row.excessPct != null ? `${row.excessPct.toFixed(1)}%` : row.noClaim ? '无领用' : '—';
+      const typeText = row.warningKinds.length
+        ? row.warningKinds.map(kind => kind === '超领' ? `超领 ${row.consumptionCount} 条` : `积压 ${row.backlogCount} 条`).join('、')
+        : '无';
+      const tip = `月份：${row.month} · 库存：${W.fmtQty(row.closing)} · 领用：${W.fmtQty(row.claim)} · 库存/领用比：${ratioText} · 超出比例：${excessText} · 预警类型：${typeText}`;
+      const y = row.ratio != null ? yAt(row.ratio) : row.noClaim ? Math.max(top + 20, yAt(threshold * 1.2)) : top + plotH;
+      const fill = row.hasConsumption ? SF_COLORS.danger : row.hasBacklog ? SF_COLORS.backlog : SF_COLORS.purchase;
+      const core = row.ratio != null
+        ? `<circle class="sf-warn-point-core" cx="${x}" cy="${y}" r="6" fill="${fill}"${row.hasConsumption && row.hasBacklog ? ' stroke="#f59e0b" stroke-width="2.5"' : ''}/>`
+        : row.noClaim
+          ? `<path class="sf-warn-point-noclaim" d="M ${x} ${y - 8} L ${x + 8} ${y} L ${x} ${y + 8} L ${x - 8} ${y} Z" fill="${SF_COLORS.backlog}"/>`
+          : '';
+      const tags = [];
+      if (row.hasConsumption) tags.push({ kind: 'consumption', label: '超领', color: SF_COLORS.danger });
+      if (row.hasBacklog) tags.push({ kind: 'backlog', label: '积压', color: SF_COLORS.backlog });
+      const tagY = Math.max(10, y - 34);
+      let tagHtml = '';
+      if (tags.length) {
+        const tagW = 32;
+        const gap = 4;
+        const total = tags.length * tagW + (tags.length - 1) * gap;
+        const startX = Math.max(left + 4, Math.min(width - right - total - 4, x - total / 2));
+        tagHtml = tags.map((tag, tagIndex) => {
+          const tx = startX + tagIndex * (tagW + gap);
+          return `<g class="sf-warn-point-tag ${tag.kind}"><rect x="${tx}" y="${tagY}" width="${tagW}" height="17" rx="8.5" fill="${tag.color}"/><text x="${tx + tagW / 2}" y="${tagY + 12}" text-anchor="middle">${tag.label}</text></g>`;
+        }).join('');
       }
-      if (row.noClaim) {
-        const y = top + 12;
-        return `<path class="sf-trend-noclaim" data-sf-month="${W.esc(row.month)}" data-sf-noclaim="1" d="M ${x} ${y - 6} L ${x + 6} ${y} L ${x} ${y + 6} L ${x - 6} ${y} Z" fill="#f59e0b" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></path><text x="${x}" y="${y + 20}" text-anchor="middle" class="mgmt-axis-label" style="fill:#b45309">无领用</text>`;
-      }
-      return '';
+      const noClaimText = row.noClaim ? `<text class="mgmt-axis-label" x="${x}" y="${Math.max(top + 36, y + 24)}" text-anchor="middle" style="fill:#b45309">无领用</text>` : '';
+      const warningCount = row.consumptionCount + row.backlogCount;
+      return `<g class="sf-warn-point sf-clickable" data-sf-warn-point-month="${W.esc(row.month)}" data-sf-warn-types="${W.esc(row.warningKinds.join(','))}" data-sf-warn-count="${warningCount}" data-sf-warn-clickable="${warningCount > 0 ? '1' : '0'}" data-sf-ratio="${row.ratio != null ? row.ratio.toFixed(2) : ''}" data-mgmt-tip="${W.esc(tip)}" tabindex="0" role="button" aria-label="${W.esc(tip)}">
+        <circle class="sf-warn-point-hit" cx="${x}" cy="${y}" r="16" fill="transparent"/>
+        ${core}${tagHtml}${noClaimText}
+      </g>`;
     }).join('');
+    const sameYear = new Set(points.map(row => row.month.slice(0, 4))).size === 1;
     const xLabels = points.map(row => `<text x="${xAt(row.index)}" y="${height - 16}" text-anchor="middle" class="mgmt-axis-label">${W.esc(sameYear ? `${Number(row.month.slice(5))}月` : row.month.slice(2))}</text>`).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="warning-trend" data-sf-threshold="${threshold.toFixed(2)}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="库存积压趋势：库存领用比与阈值参考线">${grid}${thresholdLine}${segments.join('')}${marks}${xLabels}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell sf-warning-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="warning-turnover" data-sf-threshold="${threshold.toFixed(2)}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="库存周转与预警趋势：库存领用比折线、阈值线与超领积压预警点">${grid}${yAxisTitle}${thresholdLine}${segments.join('')}${marks}${xLabels}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
   function openStockFlowMonthModal(flow, filters, start, end) {
@@ -2781,7 +2745,7 @@
   function openStockFlowWarnings(flow, filters, options = {}) {
     const { start = filters.start || '', end = filters.end || '', kind = '', month = '', dept = '', materialId = '' } = options;
     const list = sfFilterWarningRows(flow.warnings, { start, end, kind, month, dept, materialId });
-    const title = kind === 'consumption' ? '消耗异常预警明细' : kind === 'backlog' ? '库存积压预警明细' : '预警明细';
+    const title = kind === 'consumption' ? '超领预警明细' : kind === 'backlog' ? '积压预警明细' : '预警明细';
     const scopeParts = [];
     if (month) scopeParts.push(month);
     else if (start || end) scopeParts.push(sfPeriodText(start || filters.start, end || filters.end));
@@ -2789,7 +2753,7 @@
     if (materialId) scopeParts.push(`物品 ID ${materialId}`);
     const scopeText = scopeParts.join(' · ') || '全部范围';
     const body = list.map((item, index) => `<tr class="sf-clickable" data-sf-warning-modal-row="${index}">
-      <td>${item.kind === 'consumption' ? '<span class="tag red">消耗异常</span>' : '<span class="tag yellow">库存积压</span>'}</td>
+      <td>${item.kind === 'consumption' ? '<span class="tag red">超领</span>' : '<span class="tag yellow">积压</span>'}</td>
       <td>${W.esc(item.month)}</td>
       <td>${W.esc(item.dept)}</td>
       <td class="sf-warning-id">${W.esc(item.materialId || '—')}</td>
@@ -2801,7 +2765,7 @@
       <td class="sf-warning-reason">${W.esc(item.reason)}</td>
     </tr>`).join('');
     openModal(modalShell(`⚠ ${W.esc(title)} · ${W.esc(scopeText)}`, `
-      <p class="muted">预警规则：消耗异常为「当月消耗 > 领用」；库存积压为「库存结余 > 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}」，本月无领用且有库存也计入积压。阈值：${sfWarnPct()}%。</p>
+      <p class="muted">预警规则：超领为「当月消耗 > 领用」；积压为「库存结余 > 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}」，本月无领用且有库存也计入积压。阈值：${sfWarnPct()}%。</p>
       <div class="twrap" style="max-height:540px"><table><thead><tr><th>预警类型</th><th>月份</th><th>部门</th><th>物品 ID</th><th>物料名称</th><th class="num-cell">库存</th><th class="num-cell">领用</th><th class="num-cell">库存/领用比</th><th class="num-cell">超出比例</th><th>触发规则</th></tr></thead><tbody>${body || '<tr><td colspan="10" class="empty">当前条件下暂无预警</td></tr>'}</tbody></table></div>
     `, `<button class="btn" onclick="closeModal()">关闭</button><button class="btn pri" id="sfWarningExport">导出预警明细</button>`), '1560px');
     $('#sfWarningExport').onclick = () => exportStockFlow('warnings', flow, { ...filters, warnType: kind, warnDept: dept, warnMaterialId: materialId }, start || filters.start, end || filters.end);
@@ -2821,15 +2785,15 @@
     let basis = '';
     if (item.kind === 'consumption') {
       const diff = W.num(item.consumption) - W.num(item.claim);
-      basis = `当月消耗 ${W.fmtQty(item.consumption)} > 领用 ${W.fmtQty(item.claim)}，差额 ${W.fmtQty(diff)}；满足消耗异常规则「当月消耗 > 领用」，判定为消耗异常。`;
+      basis = `当月消耗 ${W.fmtQty(item.consumption)} > 领用 ${W.fmtQty(item.claim)}，差额 ${W.fmtQty(diff)}；满足超领规则「当月消耗 > 领用」，判定为超领。`;
     } else if (W.num(item.claim) === 0) {
       basis = `本月无领用，库存结余 ${W.fmtQty(item.closing)} > 0；按库存积压规则计入预警（阈值 ${sfWarnPct()}%）。`;
     } else {
       const thresholdQty = W.num(item.claim) * threshold;
       const excessValue = item.excessPct != null ? Number(item.excessPct) : ((W.num(item.closing) - W.num(item.claim)) / W.num(item.claim)) * 100;
-      basis = `库存结余 ${W.fmtQty(item.closing)} > 领用 ${W.fmtQty(item.claim)} × ${threshold.toFixed(2)}（${W.fmtQty(thresholdQty)}）；超出比例 = (${W.fmtQty(item.closing)} - ${W.fmtQty(item.claim)}) ÷ ${W.fmtQty(item.claim)} = ${excessValue.toFixed(1)}% > ${sfWarnPct()}%，判定为库存积压。`;
+      basis = `库存结余 ${W.fmtQty(item.closing)} > 领用 ${W.fmtQty(item.claim)} × ${threshold.toFixed(2)}（${W.fmtQty(thresholdQty)}）；超出比例 = (${W.fmtQty(item.closing)} - ${W.fmtQty(item.claim)}) ÷ ${W.fmtQty(item.claim)} = ${excessValue.toFixed(1)}% > ${sfWarnPct()}%，判定为积压。`;
     }
-    const typeTag = item.kind === 'consumption' ? '<span class="tag red">消耗异常</span>' : '<span class="tag yellow">库存积压</span>';
+    const typeTag = item.kind === 'consumption' ? '<span class="tag red">超领</span>' : '<span class="tag yellow">积压</span>';
     openModal(modalShell(`🔎 ${W.esc(item.materialName)} · 预警追溯`, `
       <p class="muted">${W.esc(item.month)} · ${W.esc(item.dept)} · 物品 ID ${W.esc(item.materialId || '—')}${item.materialCode ? ` · 存货编码 ${W.esc(item.materialCode)}` : ''} · ${typeTag}</p>
       <div class="sf-detail-grid sf-warning-detail-grid">
@@ -2850,7 +2814,7 @@
   function openStockFlowMaterialDetail(row, start, end) {
     const labels = sfPeriodLabels(start, end);
     const reasonHtml = row.reasons.length
-      ? row.reasons.map(reason => `<div class="sf-warning-item ${reason.kind === 'backlog' ? 'yellow' : ''}"><b>${reason.kind === 'consumption' ? '消耗异常' : '库存积压'}${reason.month ? ` · ${W.esc(reason.month)}` : ''}</b>：${W.esc(reason.reason)}</div>`).join('')
+      ? row.reasons.map(reason => `<div class="sf-warning-item ${reason.kind === 'backlog' ? 'yellow' : ''}"><b>${reason.kind === 'consumption' ? '超领' : '库存积压'}${reason.month ? ` · ${W.esc(reason.month)}` : ''}</b>：${W.esc(reason.reason)}</div>`).join('')
       : '<div class="note info">当前周期未触发预警</div>';
     const recordRows = sfWarningRecordRows(row);
     openModal(modalShell(`🔎 ${W.esc(row.materialName)} · 库存明细`, `
@@ -2888,25 +2852,25 @@
       [labels.consumption, summary.consumption, summary.consumptionCount],
       [labels.claim, summary.claim, summary.claimCount],
       [labels.closing, summary.closing, ''],
-      ['消耗异常预警', summary.consumptionWarningCount, ''],
+      ['超领预警', summary.consumptionWarningCount, ''],
       ['库存积压预警', summary.backlogWarningCount, '']
     ];
     const monthRows = [
-      ['月份', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '请购笔数', '消耗笔数', '消耗异常', '积压预警'],
+      ['月份', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '请购笔数', '消耗笔数', '超领', '积压预警'],
       ...periodPoints.map(row => [row.month, row.opening, row.purchase, row.receipts, row.consumption, row.claim, row.closing, row.purchaseCount, row.consumptionCount, row.consumptionWarningCount, row.backlogWarningCount])
     ];
     const deptSheetRows = [
-      ['期间', '部门', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '请购笔数', '消耗笔数', '消耗异常', '积压预警'],
+      ['期间', '部门', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '请购笔数', '消耗笔数', '超领', '积压预警'],
       ...deptRows.map(row => [sfPeriodText(start, end), row.dept, row.opening, row.purchase, row.receipts, row.consumption, row.claim, row.closing, row.purchaseCount, row.consumptionCount, row.consumptionWarningCount, row.backlogWarningCount])
     ];
     const materialSheetRows = [
-      ['期间', '部门', '存货编码', '物料名称', '规格型号', '单位', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '消耗异常', '积压预警', '预警原因'],
+      ['期间', '部门', '存货编码', '物料名称', '规格型号', '单位', labels.opening, labels.purchase, labels.receipts, labels.consumption, labels.claim, labels.closing, '超领', '积压预警', '预警原因'],
       ...materialRows.map(row => [sfPeriodText(start, end), row.dept, row.materialCode, row.materialName, row.materialSpec, row.unit, row.opening, row.purchase, row.receipts, row.consumption, row.claim, row.closing, row.consumptionWarning ? '是' : '否', row.backlogWarning ? '是' : '否', row.reasons.map(reason => reason.reason).join('；')])
     ];
     const warningSheetRows = [
       ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则'],
       ...warningRows.map(row => [
-        row.kind === 'consumption' ? '消耗异常' : '库存积压',
+        row.kind === 'consumption' ? '超领预警' : '积压预警',
         row.month,
         row.dept,
         row.materialId || '',
@@ -2986,13 +2950,20 @@
     FILTER.sfWarnDept = warnDept;
     const warningRows = sfFilterWarningRows(rangeWarnings, { kind: warningType, dept: warnDept });
     const warningThreshold = 1 + sfWarnPct() / 100;
-    const warningChart = sfWarningDistributionChart(flow, filters.start, filters.end, warnDept, sfWarnPct());
-    const warningTrend = sfWarningTrendChart(flow, filters.start, filters.end, sfWarnPct());
-    const warningLegend = mgmtLegend([{ label: '消耗异常', color: SF_COLORS.danger }, { label: '库存积压', color: SF_COLORS.backlog }], 'dot');
-    const warningTypeOptions = [['', '全部预警'], ['consumption', '消耗异常'], ['backlog', '库存积压']].map(([value, label]) => `<option value="${value}" ${warningType === value ? 'selected' : ''}>${label}</option>`).join('');
+    const chartWarnings = sfFilterWarningRows(rangeWarnings, { start: filters.start, end: filters.end, dept: warnDept });
+    const chartConsumptionCount = chartWarnings.filter(item => item.kind === 'consumption').length;
+    const chartBacklogCount = chartWarnings.filter(item => item.kind === 'backlog').length;
+    const warningTurnoverChart = sfWarningTurnoverChart(flow, filters.start, filters.end, sfWarnPct(), rangeWarnings, warnDept);
+    const warningTurnoverLegend = mgmtLegend([
+      { label: '库存/领用比', color: SF_COLORS.purchase },
+      { label: `阈值 ${warningThreshold.toFixed(2)}`, color: SF_COLORS.backlog },
+      { label: '超领', color: SF_COLORS.danger },
+      { label: '积压', color: SF_COLORS.backlog }
+    ], 'dot');
+    const warningTypeOptions = [['', '全部预警'], ['consumption', '超领'], ['backlog', '积压']].map(([value, label]) => `<option value="${value}" ${warningType === value ? 'selected' : ''}>${label}</option>`).join('');
     const warningDeptOptions = `<option value="">全部部门</option>${warningDepts.map(dept => `<option value="${W.esc(dept)}" ${warnDept === dept ? 'selected' : ''}>${W.esc(dept)}</option>`).join('')}`;
     const warningBody = warningRows.map((item, index) => `<tr class="sf-clickable sf-warning-row" data-sf-warning-row="${index}">
-      <td>${item.kind === 'consumption' ? '<span class="tag red">消耗异常</span>' : '<span class="tag yellow">库存积压</span>'}</td>
+      <td>${item.kind === 'consumption' ? '<span class="tag red">超领</span>' : '<span class="tag yellow">积压</span>'}</td>
       <td>${W.esc(item.month)}</td>
       <td>${W.esc(item.dept)}</td>
       <td class="sf-warning-id">${W.esc(item.materialId || '—')}</td>
@@ -3031,7 +3002,7 @@
         <button type="button" class="mgmt-kpi green sf-kpi" data-sf-kpi="opening" title="上月结余 ${W.fmtQty(summary.opening)}；截至 ${W.esc(previousMonth)} 月末"><span class="l">上月结余</span><span class="v">${W.esc(mgmtCompact(summary.opening))}</span></button>
         <button type="button" class="mgmt-kpi blue sf-kpi" data-sf-kpi="purchase" title="本月请购 ${W.fmtQty(summary.purchase)}；${summary.purchaseCount} 笔已核准申领"><span class="l">${W.esc(labels.purchase)}</span><span class="v">${W.esc(mgmtCompact(summary.purchase))}</span></button>
         <button type="button" class="mgmt-kpi orange sf-kpi" data-sf-kpi="consumption" title="当月消耗 ${W.fmtQty(summary.consumption)}；${summary.consumptionCount} 笔初始下发"><span class="l">${W.esc(labels.consumption)}</span><span class="v">${W.esc(mgmtCompact(summary.consumption))}</span></button>
-        <button type="button" class="mgmt-kpi red sf-kpi" data-sf-kpi="consumptionWarn" title="消耗异常 ${summary.consumptionWarningCount} 条；规则：当月消耗 &gt; 领用"><span class="l">消耗异常</span><span class="v">${summary.consumptionWarningCount}</span></button>
+        <button type="button" class="mgmt-kpi red sf-kpi" data-sf-kpi="consumptionWarn" title="超领预警 ${summary.consumptionWarningCount} 条；规则：当月消耗 &gt; 领用"><span class="l">超领预警</span><span class="v">${summary.consumptionWarningCount}</span></button>
         <button type="button" class="mgmt-kpi yellow sf-kpi" data-sf-kpi="backlogWarn" title="库存积压预警 ${summary.backlogWarningCount} 条；规则：库存结余 &gt; 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}，无领用且有库存也计入"><span class="l">库存积压预警</span><span class="v">${summary.backlogWarningCount}</span></button>
       </div>
       <div class="sf-stage-bar">
@@ -3066,36 +3037,21 @@
         </div>
         ${materialCard}
       </div>
-      <section class="card sf-warning-section" id="sf-warning-section" aria-label="独立预警图表区">
+      <section class="card sf-warning-section" id="sf-warning-section" aria-label="库存周转与预警趋势">
         <div class="sf-stage-head sf-warning-head">
-          <div><h3><span class="sf-stage-tag warn">预警图表区</span></h3></div>
-          <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warnings-view>查看预警明细</button><button type="button" class="btn sm" data-sf-warnings-export>导出预警明细</button></div>
+          <div>
+            <h3><span class="sf-stage-tag warn">预警</span> 库存周转与预警趋势 <span class="sf-warning-title-counts"><span class="tag red">超领 ${chartConsumptionCount} 条</span><span class="tag yellow">积压 ${chartBacklogCount} 条</span></span></h3>
+            ${warningTurnoverLegend}
+          </div>
+          <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warnings-view>查看预警明细</button><button type="button" class="btn sm" data-sf-warnings-export>导出预警</button></div>
         </div>
         <div class="sf-warning-filter-bar">
           <label>预警类型<select id="sfWarnType">${warningTypeOptions}</select></label>
           <label>部门<select id="sfWarnDept">${warningDeptOptions}</select></label>
           <button type="button" class="btn sm" id="sfWarnFilterReset">重置预警筛选</button>
         </div>
-        <div class="mgmt-chart-grid sf-warning-chart-grid">
-          <div class="sf-warning-chart-card">
-            <div class="sf-stage-head">
-              <div>
-                <h3><span class="sf-stage-tag warn">预警 A</span> 积压预警分布柱状图</h3>
-                ${warningLegend}
-              </div>
-              ${warnDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warn-back>返回部门分布</button></div>' : ''}
-            </div>
-            ${warningChart}
-          </div>
-          <div class="sf-warning-chart-card">
-            <div class="sf-stage-head">
-              <div>
-                <h3><span class="sf-stage-tag warn">预警 B</span> 库存积压趋势图</h3>
-                <div class="mgmt-chart-legend"><span><i class="mgmt-legend-line" style="background:#2563eb"></i>库存/领用比</span><span><i class="mgmt-legend-line" style="background:#f59e0b"></i>阈值参考线 ${warningThreshold.toFixed(2)}（${W.fmtQty(sfWarnPct())}%）</span></div>
-              </div>
-            </div>
-            ${warningTrend}
-          </div>
+        <div class="sf-warning-chart-card">
+          ${warningTurnoverChart}
         </div>
         <div class="sf-warning-table-card" id="sf-warning-detail">
           <div class="sf-stage-head">
@@ -3243,29 +3199,23 @@
       W.renderAll();
       scrollToWarningSection();
     };
-    pane.querySelectorAll('[data-sf-warn-back]').forEach(button => button.onclick = () => {
-      FILTER.sfWarnDept = '';
-      W.renderAll();
-      scrollToWarningSection();
-    });
-    pane.querySelectorAll('[data-sf-warn-drill]').forEach(node => node.onclick = event => {
-      event.stopPropagation();
-      if (node.dataset.sfWarnDrill === 'dept') {
-        FILTER.sfWarnDept = node.dataset.sfWarnDept || '';
-        FILTER.sfWarnType = '';
-        W.renderAll();
-        scrollToWarningSection();
-        return;
-      }
-      const seriesNode = event.target.closest('[data-sf-warn-series]');
-      const kind = seriesNode ? seriesNode.dataset.sfWarnSeries || '' : (FILTER.sfWarnType || '');
-      openStockFlowWarnings(flow, filters, {
-        start: filters.start,
-        end: filters.end,
-        dept: node.dataset.sfWarnDept || '',
-        materialId: node.dataset.sfWarnMaterial || '',
-        kind
-      });
+    pane.querySelectorAll('[data-sf-warn-point-month]').forEach(node => {
+      const openPoint = () => {
+        if (Number(node.dataset.sfWarnClickable || 0) <= 0) return;
+        openStockFlowWarnings(flow, filters, {
+          start: filters.start,
+          end: filters.end,
+          month: node.dataset.sfWarnPointMonth || '',
+          dept: warnDept
+        });
+      };
+      node.onclick = event => { event.stopPropagation(); openPoint(); };
+      node.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openPoint();
+        }
+      };
     });
     pane.querySelectorAll('[data-sf-warning-row]').forEach(node => node.onclick = () => {
       const item = warningRows[Number(node.dataset.sfWarningRow)];
@@ -3301,1216 +3251,6 @@
       const item = materialRows.find(material => material.key === node.dataset.sfMaterialClick);
       if (item) openStockFlowMaterialDetail(item, effectiveStart, effectiveEnd);
     });
-    bindManagementChartTips(pane);
-  }
-
-  /* ================= 月度库存结转看板（原仪表盘保持不动） ================= */
-  const ML_COLORS = {
-    opening: '#16a34a',
-    inbound: '#2563eb',
-    consumption: '#f59e0b',
-    closing: '#0ea5e9',
-    claim: '#0891b2',
-    danger: '#dc2626',
-    backlog: '#f59e0b',
-    line: '#64748b'
-  };
-  const ML_DEPT_ORDER = SF_DEPARTMENT_ORDER.concat(['品质部', '品质管理部']);
-
-  function mlThresholdPct(value) {
-    const number = Number(value);
-    return Number.isFinite(number) ? Math.max(0, Math.min(500, number)) : 15;
-  }
-
-  function mlSaveThreshold(value) {
-    const threshold = mlThresholdPct(value);
-    try {
-      localStorage.setItem('WZ_MONTH_LEDGER_CFG', JSON.stringify({ version: 1, backlogPct: threshold }));
-    } catch (e) { }
-    return threshold;
-  }
-
-  function mlParsedNumber(value) {
-    const raw = String(value == null ? '' : value).replace(/,/g, '').trim();
-    if (!raw || ['/', '—', '-', 'N/A', 'NA', '无'].includes(raw.toUpperCase())) return null;
-    const number = Number(raw);
-    return Number.isFinite(number) ? number : null;
-  }
-
-  function mlPurchaseDept(purchase) {
-    const dept = sfPurchaseDept(purchase);
-    return dept && dept !== '未分配部门' ? dept : '品质办公室';
-  }
-
-  function mlDispatchDept(dispatch, purchase) {
-    if (purchase) return mlPurchaseDept(purchase);
-    const region = String(dispatch && dispatch.region || '').trim();
-    if (region) return W.REGION_LABEL[region] || region;
-    const parent = String(dispatch && dispatch.parentDept || '').trim();
-    return parent || '品质办公室';
-  }
-
-  function mlMaterialKey(materialId, dept) {
-    return `${String(materialId || '__missing__')}::${String(dept || '品质办公室')}`;
-  }
-
-  function mlOrderedDepartments(names) {
-    const present = new Set(names);
-    const ordered = ML_DEPT_ORDER.filter(name => present.has(name));
-    const extras = [...present]
-      .filter(name => !ML_DEPT_ORDER.includes(name))
-      .sort((a, b) => a.localeCompare(b, 'zh-CN'));
-    return ordered.concat(extras);
-  }
-
-  function mlMonthLabel(month, withYear) {
-    const text = String(month || '');
-    if (!text) return '—';
-    return withYear ? text : `${Number(text.slice(5, 7))}月`;
-  }
-
-  function mlFormatTimestamp(timestamp) {
-    const value = Number(timestamp) > 0 ? Number(timestamp) : Date.now();
-    const date = new Date(value);
-    const pad = number => String(number).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }
-
-  function mlNewBucket(month) {
-    return {
-      month,
-      active: false,
-      opening: 0,
-      inbound: 0,
-      purchase: 0,
-      consumption: 0,
-      claim: 0,
-      closing: 0,
-      receiptCount: 0,
-      dispatchCount: 0,
-      purchaseCount: 0,
-      consumptionEntryCount: 0,
-      consumptionCandidateCount: 0,
-      consumptionMissingCandidateCount: 0,
-      consumptionPending: false,
-      consumptionPartial: false,
-      consumptionStatus: 'none',
-      consumptionWarning: false,
-      backlogWarning: false,
-      consumptionWarningCount: 0,
-      backlogWarningCount: 0,
-      departments: [],
-      materials: [],
-      warningRows: []
-    };
-  }
-
-  function mlEmptyMonth(month, opening) {
-    const row = mlNewBucket(month);
-    row.opening = W.num(opening);
-    row.closing = row.opening;
-    return row;
-  }
-
-  function mlBuildLedger(options) {
-    const opts = options || {};
-    const thresholdPct = mlThresholdPct(opts.thresholdPct != null ? opts.thresholdPct : FILTER.mlThreshold);
-    const thresholdRatio = 1 + thresholdPct / 100;
-    const materials = new Map(W.list('materials').map(material => [material.id, material]));
-    const purchases = W.list('purchases');
-    const purchasesById = new Map(purchases.map(purchase => [purchase.id, purchase]));
-    const arrivals = new Map(W.list('arrivals').map(arrival => [arrival.id, arrival]));
-    const allReceipts = W.list('receipts').map(receipt => {
-      const arrival = arrivals.get(receipt.aid) || null;
-      const purchase = arrival && arrival.pid ? purchasesById.get(arrival.pid) || null : null;
-      const materialId = receipt.mid || (arrival && arrival.mid) || (purchase && purchase.mid) || '';
-      const date = receipt.recvAt || (arrival && arrival.arrDate) || '';
-      const month = W.monthOf(date);
-      return {
-        id: receipt.id,
-        date,
-        month,
-        qty: W.num(receipt.recvQty),
-        materialId,
-        dept: purchase ? mlPurchaseDept(purchase) : '品质办公室',
-        recvBy: receipt.recvBy || '',
-        purchaseId: purchase ? purchase.id : '',
-        ref: purchase ? purchase.id : (arrival ? arrival.id : receipt.id)
-      };
-    }).filter(row => row.month);
-    const allDispatches = W.list('dispatches')
-      .filter(dispatch => !dispatch.parentDispatchId)
-      .map(dispatch => {
-        const arrival = arrivals.get(dispatch.aid) || null;
-        const purchase = arrival && arrival.pid ? purchasesById.get(arrival.pid) || null : null;
-        const materialId = dispatch.mid || (arrival && arrival.mid) || (purchase && purchase.mid) || '';
-        const date = dispatch.at || '';
-        return {
-          id: dispatch.id,
-          date,
-          month: W.monthOf(date),
-          qty: W.num(dispatch.qty),
-          materialId,
-          dept: mlDispatchDept(dispatch, purchase),
-          region: W.REGION_LABEL[dispatch.region] || dispatch.region || '',
-          parentDept: dispatch.parentDept || '',
-          claimant: dispatch.claimantName || '',
-          byWho: dispatch.byWho || '',
-          purchaseId: purchase ? purchase.id : '',
-          ref: dispatch.id
-        };
-      })
-      .filter(row => row.month);
-    const adminPurchases = purchases.filter(purchase =>
-      purchase.importTemplateType === 'admin' || W.purchaseRequestSource(purchase) === '行政请购'
-    );
-    const receiptMonths = [...new Set(allReceipts.map(row => row.month))].sort();
-    const dispatchMonths = [...new Set(allDispatches.map(row => row.month))].sort();
-    const consumptionMonths = [...new Set(adminPurchases
-      .filter(purchase => mlParsedNumber(purchase.monthlyConsumption) !== null)
-      .map(purchase => W.monthOf(purchase.date))
-      .filter(Boolean))]
-      .sort();
-    const movementMonths = [...new Set([...receiptMonths, ...dispatchMonths, ...consumptionMonths])].sort();
-    const startMonth = receiptMonths[0] || movementMonths[0] || W.thisMonth();
-    const receiptRows = allReceipts.filter(row => row.month >= startMonth);
-    const dispatchRows = allDispatches.filter(row => row.month >= startMonth);
-    const adminRowsByMonth = new Map();
-    const consumptionByMonthKey = new Map();
-    for (const purchase of adminPurchases) {
-      const month = W.monthOf(purchase.date);
-      if (!month || month < startMonth) continue;
-      const dept = mlPurchaseDept(purchase);
-      const key = mlMaterialKey(purchase.mid, dept);
-      const numeric = mlParsedNumber(purchase.monthlyConsumption);
-      const candidate = {
-        id: purchase.id,
-        purchaseId: purchase.id,
-        date: purchase.date || '',
-        month,
-        qty: numeric,
-        raw: String(purchase.monthlyConsumption == null ? '' : purchase.monthlyConsumption).trim(),
-        materialId: purchase.mid || '',
-        dept,
-        key,
-        ts: Number(purchase.ts) || 0
-      };
-      if (!adminRowsByMonth.has(month)) adminRowsByMonth.set(month, []);
-      adminRowsByMonth.get(month).push(candidate);
-      if (numeric === null) continue;
-      if (!consumptionByMonthKey.has(month)) consumptionByMonthKey.set(month, new Map());
-      const bucket = consumptionByMonthKey.get(month);
-      const previous = bucket.get(key);
-      if (!previous || candidate.ts >= previous.ts) bucket.set(key, candidate);
-    }
-    const flowMonths = new Set([
-      ...receiptRows.map(row => row.month),
-      ...dispatchRows.map(row => row.month),
-      ...consumptionByMonthKey.keys()
-    ]);
-    const maxMonth = [...flowMonths].filter(Boolean).sort().pop() || '';
-    const allMonths = maxMonth ? dashMonths(startMonth, maxMonth) : [];
-    const metaByKey = new Map();
-    const registerKey = (materialId, dept) => {
-      const normalizedDept = String(dept || '品质办公室').trim() || '品质办公室';
-      const key = mlMaterialKey(materialId, normalizedDept);
-      if (!metaByKey.has(key)) {
-        const material = materialId ? materials.get(materialId) : null;
-        metaByKey.set(key, {
-          key,
-          materialId: materialId || '',
-          materialCode: material ? material.code || '' : '',
-          materialName: material ? material.name || '（已删物料）' : '（已删物料）',
-          materialSpec: material ? material.spec || '' : '',
-          unit: material ? material.unit || '' : '',
-          dept: normalizedDept
-        });
-      }
-      return key;
-    };
-    for (const row of receiptRows) registerKey(row.materialId, row.dept);
-    for (const row of dispatchRows) registerKey(row.materialId, row.dept);
-    for (const bucket of consumptionByMonthKey.values()) {
-      for (const entry of bucket.values()) registerKey(entry.materialId, entry.dept);
-    }
-    const addNested = (map, month, key, value) => {
-      if (!map.has(month)) map.set(month, new Map());
-      const monthMap = map.get(month);
-      if (!monthMap.has(key)) monthMap.set(key, []);
-      monthMap.get(key).push(value);
-    };
-    const receiptByMonthKey = new Map();
-    for (const row of receiptRows) addNested(receiptByMonthKey, row.month, mlMaterialKey(row.materialId, row.dept), row);
-    const dispatchByMonthKey = new Map();
-    for (const row of dispatchRows) addNested(dispatchByMonthKey, row.month, mlMaterialKey(row.materialId, row.dept), row);
-    const purchaseByMonth = new Map();
-    for (const purchase of purchases) {
-      const month = W.monthOf(purchase.date);
-      if (!month || month < startMonth || !allMonths.includes(month)) continue;
-      if (!purchaseByMonth.has(month)) purchaseByMonth.set(month, []);
-      purchaseByMonth.get(month).push(purchase);
-    }
-    const runningByKey = new Map();
-    const runningKnownByKey = new Map();
-    const monthMap = new Map();
-    for (const month of allMonths) {
-      const rows = [];
-      const monthReceipts = receiptByMonthKey.get(month) || new Map();
-      const monthDispatches = dispatchByMonthKey.get(month) || new Map();
-      const monthConsumptions = consumptionByMonthKey.get(month) || new Map();
-      const monthCandidates = adminRowsByMonth.get(month) || [];
-      const candidateByKey = new Map();
-      for (const candidate of monthCandidates) {
-        if (!candidateByKey.has(candidate.key)) candidateByKey.set(candidate.key, []);
-        candidateByKey.get(candidate.key).push(candidate);
-      }
-      for (const [key, meta] of metaByKey) {
-        const receiptRecords = monthReceipts.get(key) || [];
-        const dispatchRecords = monthDispatches.get(key) || [];
-        const consumptionEntry = monthConsumptions.get(key) || null;
-        const inbound = receiptRecords.reduce((sum, item) => sum + W.num(item.qty), 0);
-        const claim = dispatchRecords.reduce((sum, item) => sum + W.num(item.qty), 0);
-        const consumption = consumptionEntry ? W.num(consumptionEntry.qty) : 0;
-        const opening = W.num(runningByKey.get(key));
-        const closing = opening + inbound - consumption;
-        const hasFlow = inbound !== 0 || claim !== 0 || consumption !== 0 || opening !== 0 || closing !== 0;
-        if (!hasFlow) continue;
-        const consumptionRecorded = Boolean(consumptionEntry);
-        const consumptionKnown = consumptionRecorded || Boolean(runningKnownByKey.get(key));
-        const rowHasMovement = inbound !== 0 || claim !== 0 || receiptRecords.length > 0 || dispatchRecords.length > 0 || consumptionRecorded;
-        const consumptionPending = !consumptionRecorded && rowHasMovement;
-        const consumptionWarning = !consumptionPending && consumption > claim && consumption > 0;
-        const backlogWarning = consumptionKnown && !consumptionPending && closing > 0 && (claim === 0 || closing > claim * thresholdRatio);
-        const ratio = claim > 0 ? closing / claim : null;
-        const excessPct = claim > 0 ? (ratio - 1) * 100 : null;
-        const row = {
-          ...meta,
-          month,
-          opening,
-          inbound,
-          consumption,
-          claim,
-          closing,
-          consumptionRecorded,
-          consumptionKnown,
-          consumptionPending,
-          ratio,
-          excessPct,
-          consumptionWarning,
-          backlogWarning,
-          receipts: receiptRecords,
-          dispatches: dispatchRecords,
-          consumptionEntries: consumptionEntry ? [consumptionEntry] : [],
-          consumptionCandidates: candidateByKey.get(key) || [],
-          refs: [...new Set(dispatchRecords.map(item => item.id).filter(Boolean))],
-          purchaseRefs: [...new Set(receiptRecords.map(item => item.purchaseId || item.ref).filter(Boolean))],
-          reasons: []
-        };
-        if (consumptionWarning) {
-          row.reasons.push({
-            kind: 'consumption',
-            text: `本月消耗 ${W.fmtQty(consumption)} > 本月领用 ${W.fmtQty(claim)}，超出 ${W.fmtQty(consumption - claim)}`
-          });
-        }
-        if (backlogWarning) {
-          row.reasons.push({
-            kind: 'backlog',
-            text: claim === 0
-              ? `本月无领用，库存结余 ${W.fmtQty(closing)}`
-              : `库存结余 ${W.fmtQty(closing)} / 领用 ${W.fmtQty(claim)} = ${ratio.toFixed(2)} > ${thresholdRatio.toFixed(2)}`
-          });
-        }
-        rows.push(row);
-        runningByKey.set(key, closing);
-        runningKnownByKey.set(key, consumptionKnown);
-      }
-      rows.sort((a, b) => {
-        const score = row => Number(row.consumptionWarning) * 2 + Number(row.backlogWarning);
-        return score(b) - score(a) || b.closing - a.closing || a.materialName.localeCompare(b.materialName, 'zh-CN');
-      });
-      const bucket = mlNewBucket(month);
-      const point = bucket;
-      point.active = flowMonths.has(month);
-      point.opening = rows.reduce((sum, row) => sum + W.num(row.opening), 0);
-      point.inbound = rows.reduce((sum, row) => sum + W.num(row.inbound), 0);
-      point.consumption = rows.reduce((sum, row) => sum + W.num(row.consumption), 0);
-      point.claim = rows.reduce((sum, row) => sum + W.num(row.claim), 0);
-      point.closing = rows.reduce((sum, row) => sum + W.num(row.closing), 0);
-      point.materials = rows;
-      point.receiptCount = receiptRows.filter(row => row.month === point.month).length;
-      point.dispatchCount = dispatchRows.filter(row => row.month === point.month).length;
-      point.purchaseCount = (purchaseByMonth.get(point.month) || []).length;
-      point.purchase = (purchaseByMonth.get(point.month) || []).reduce((sum, item) => sum + W.num(item.qty), 0);
-      point.consumptionEntryCount = monthConsumptions.size;
-      point.consumptionCandidateCount = monthCandidates.length;
-      point.consumptionMissingCandidateCount = monthCandidates.filter(item => item.qty === null).length;
-      point.consumptionPending = point.active && point.consumptionEntryCount === 0;
-      point.consumptionPartial = !point.consumptionPending && point.consumptionMissingCandidateCount > 0;
-      point.consumptionStatus = point.consumptionPending ? 'pending' : point.consumptionPartial ? 'partial' : point.consumptionEntryCount > 0 ? 'recorded' : 'none';
-      const monthConsumptionKnown = rows.some(row => row.consumptionKnown);
-      point.consumptionWarning = !point.consumptionPending && point.consumption > point.claim && point.consumption > 0;
-      point.backlogWarning = !point.consumptionPending && monthConsumptionKnown && point.closing > 0 && (point.claim === 0 || point.closing > point.claim * thresholdRatio);
-      point.consumptionWarningCount = rows.filter(row => row.consumptionWarning).length;
-      point.backlogWarningCount = rows.filter(row => row.backlogWarning).length;
-      point.warningRows = rows.filter(row => row.consumptionWarning || row.backlogWarning);
-      const deptMap = new Map();
-      for (const row of rows) {
-        if (!deptMap.has(row.dept)) {
-          deptMap.set(row.dept, {
-            dept: row.dept,
-            opening: 0,
-            inbound: 0,
-            consumption: 0,
-            claim: 0,
-            closing: 0,
-            consumptionEntryCount: 0,
-            pendingMaterialCount: 0,
-            consumptionConfirmCount: 0,
-            consumptionPending: false,
-            consumptionPartial: false,
-            consumptionWarning: false,
-            backlogWarning: false,
-            consumptionWarningCount: 0,
-            backlogWarningCount: 0,
-            ratio: null,
-            excessPct: null,
-            materialCount: 0
-          });
-        }
-        const dept = deptMap.get(row.dept);
-        dept.opening += W.num(row.opening);
-        dept.inbound += W.num(row.inbound);
-        dept.consumption += W.num(row.consumption);
-        dept.claim += W.num(row.claim);
-        dept.closing += W.num(row.closing);
-        dept.materialCount += 1;
-        if (row.consumptionRecorded) dept.consumptionConfirmCount += 1;
-        if (row.consumptionPending) dept.pendingMaterialCount += 1;
-        if (row.consumptionWarning) dept.consumptionWarningCount += 1;
-        if (row.backlogWarning) dept.backlogWarningCount += 1;
-      }
-      for (const dept of deptMap.values()) {
-        dept.consumptionPending = dept.consumptionConfirmCount === 0 && dept.pendingMaterialCount > 0;
-        dept.consumptionPartial = dept.pendingMaterialCount > 0 && dept.consumptionConfirmCount > 0;
-        dept.consumptionWarning = !dept.consumptionPending && dept.consumption > dept.claim && dept.consumption > 0;
-        dept.backlogWarning = !dept.consumptionPending && dept.closing > 0 && (dept.claim === 0 || dept.closing > dept.claim * thresholdRatio);
-        dept.ratio = dept.claim > 0 ? dept.closing / dept.claim : null;
-        dept.excessPct = dept.claim > 0 ? (dept.ratio - 1) * 100 : null;
-      }
-      point.departments = [...deptMap.values()].sort((a, b) => {
-        const ai = ML_DEPT_ORDER.indexOf(a.dept);
-        const bi = ML_DEPT_ORDER.indexOf(b.dept);
-        return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi) || b.closing - a.closing || a.dept.localeCompare(b.dept, 'zh-CN');
-      });
-      monthMap.set(month, point);
-    }
-    const activeMonths = [...flowMonths].filter(month => allMonths.includes(month)).sort();
-    const state = W.state$ || W.state || {};
-    const updatedAt = Number(state.updatedAt) || Number(W.SYNC && W.SYNC.lastSyncAt) || Date.now();
-    return {
-      startMonth,
-      endMonth: maxMonth,
-      allMonths,
-      activeMonths,
-      byMonth: monthMap,
-      thresholdPct,
-      thresholdRatio,
-      dataVersion: Number(state.ver) || 0,
-      updatedAt,
-      updatedText: mlFormatTimestamp(updatedAt)
-    };
-  }
-
-  function calcMonth(month, ledgerOrOptions) {
-    const target = String(month || '').slice(0, 7);
-    const source = ledgerOrOptions && ledgerOrOptions.byMonth
-      ? ledgerOrOptions
-      : mlBuildLedger(ledgerOrOptions && typeof ledgerOrOptions === 'object' ? ledgerOrOptions : {});
-    if (source.byMonth.has(target)) return source.byMonth.get(target);
-    const priorMonths = [...source.byMonth.keys()].filter(month => month < target).sort();
-    const prior = priorMonths.length ? source.byMonth.get(priorMonths[priorMonths.length - 1]) : null;
-    return mlEmptyMonth(target, prior ? prior.closing : 0);
-  }
-
-  function mlRangeSummary(months, ledger) {
-    const points = (months || []).map(month => calcMonth(month, ledger));
-    if (!points.length) {
-      return {
-        opening: 0, inbound: 0, consumption: 0, claim: 0, closing: 0, purchase: 0,
-        consumptionPending: false, consumptionPartial: false,
-        consumptionPendingMonths: [], consumptionPartialMonths: [], consumptionPendingDataMonths: [],
-        consumptionWarningCount: 0, backlogWarningCount: 0, warningCount: 0
-      };
-    }
-    const sum = key => points.reduce((total, point) => total + W.num(point[key]), 0);
-    const pendingMonths = points.filter(point => point.consumptionPending).map(point => point.month);
-    const partialMonths = points.filter(point => point.consumptionPartial).map(point => point.month);
-    const pendingDataMonths = [...new Set([...pendingMonths, ...partialMonths])];
-    const consumptionWarningCount = points.reduce((total, point) => total + W.num(point.consumptionWarningCount), 0);
-    const backlogWarningCount = points.reduce((total, point) => total + W.num(point.backlogWarningCount), 0);
-    return {
-      opening: points[0].opening,
-      inbound: sum('inbound'),
-      consumption: sum('consumption'),
-      claim: sum('claim'),
-      closing: points[points.length - 1].closing,
-      purchase: sum('purchase'),
-      consumptionPending: pendingMonths.length === points.length,
-      consumptionPartial: !(pendingMonths.length > 0 && pendingMonths.length === points.length) && (pendingMonths.length > 0 || partialMonths.length > 0),
-      consumptionPendingMonths: pendingMonths,
-      consumptionPartialMonths: partialMonths,
-      consumptionPendingDataMonths: pendingDataMonths,
-      consumptionWarningCount,
-      backlogWarningCount,
-      warningCount: consumptionWarningCount + backlogWarningCount
-    };
-  }
-
-  function mlConsumptionSummaryText(summary) {
-    if (summary.consumptionPending) return '待补录';
-    return `已补录 ${summary.consumptionPendingMonths.length ? `（${summary.consumptionPendingMonths.length} 个月待补录）` : ''}`;
-  }
-
-  function mlWarningRowsForMonths(points) {
-    const rows = [];
-    for (const point of points || []) {
-      for (const row of point.warningRows || []) {
-        if (row.consumptionWarning) {
-          rows.push({
-            kind: 'consumption',
-            month: point.month,
-            dept: row.dept,
-            materialId: row.materialId,
-            materialCode: row.materialCode,
-            materialName: row.materialName,
-            materialSpec: row.materialSpec,
-            closing: row.closing,
-            claim: row.claim,
-            consumption: row.consumption,
-            ratio: row.ratio,
-            excessPct: row.excessPct,
-            rule: `本月消耗 ${W.fmtQty(row.consumption)} > 本月领用 ${W.fmtQty(row.claim)}`,
-            row
-          });
-        }
-        if (row.backlogWarning) {
-          rows.push({
-            kind: 'backlog',
-            month: point.month,
-            dept: row.dept,
-            materialId: row.materialId,
-            materialCode: row.materialCode,
-            materialName: row.materialName,
-            materialSpec: row.materialSpec,
-            closing: row.closing,
-            claim: row.claim,
-            consumption: row.consumption,
-            ratio: row.ratio,
-            excessPct: row.excessPct,
-            rule: row.claim === 0
-              ? `本月无领用，库存结余 ${W.fmtQty(row.closing)}`
-              : `库存/领用比 ${row.ratio.toFixed(2)} > ${(1 + mlThresholdPct(FILTER.mlThreshold) / 100).toFixed(2)}`,
-            row
-          });
-        }
-      }
-    }
-    return rows;
-  }
-
-  function mlWaterfallChart(points, selectedMonth, ledger) {
-    if (!points.length) return mgmtChartEmpty('暂无数据');
-    const width = Math.max(1120, points.length * 270 + 140);
-    const height = 430;
-    const left = 78;
-    const right = 30;
-    const top = 76;
-    const bottom = 62;
-    const plotW = width - left - right;
-    const plotH = height - top - bottom;
-    const values = points.flatMap(point => [0, point.opening, point.opening + point.inbound, point.closing]);
-    const rawMin = Math.min(0, ...values);
-    const rawMax = Math.max(1, ...values);
-    const spanScale = mgmtAxisScale(rawMax - rawMin);
-    const minValue = rawMin;
-    const maxValue = rawMin + spanScale.max;
-    const yAt = value => top + plotH - ((W.num(value) - minValue) / (maxValue - minValue)) * plotH;
-    const zeroY = yAt(0);
-    const ticks = spanScale.ticks.map(value => minValue + value);
-    const grid = ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
-    const groupW = plotW / points.length;
-    const barW = Math.min(42, Math.max(18, groupW * 0.10));
-    const gap = 10;
-    const totalW = barW * 4 + gap * 3;
-    const sameYear = new Set(points.map(point => point.month.slice(0, 4))).size === 1;
-    const defs = `<defs><marker id="ml-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>`;
-    const groups = points.map((point, index) => {
-      const centerX = left + groupW * (index + 0.5);
-      const x0 = centerX - totalW / 2;
-      const xOpening = x0;
-      const xInbound = x0 + barW + gap;
-      const xConsumption = xInbound + barW + gap;
-      const xClosing = xConsumption + barW + gap;
-      const opening = W.num(point.opening);
-      const inbound = W.num(point.inbound);
-      const consumption = W.num(point.consumption);
-      const closing = W.num(point.closing);
-      const afterInbound = opening + inbound;
-      const pending = point.consumptionPending;
-      const yOpening = yAt(opening);
-      const yAfterInbound = yAt(afterInbound);
-      const yClosing = yAt(closing);
-      const rectBetween = (x, start, end) => {
-        const yStart = yAt(start);
-        const yEnd = yAt(end);
-        return { x, y: Math.min(yStart, yEnd), h: Math.abs(yEnd - yStart) };
-      };
-      const openRect = rectBetween(xOpening, 0, opening);
-      const inboundRect = rectBetween(xInbound, opening, afterInbound);
-      const consumptionRect = rectBetween(xConsumption, afterInbound, closing);
-      const closeRect = rectBetween(xClosing, 0, closing);
-      const tip = `${point.month} · 期初结余 ${W.fmtQty(opening)} · 本月入库 ${W.fmtQty(inbound)} · 本月消耗 ${pending ? '待补录' : W.fmtQty(consumption)} · 本月领用 ${W.fmtQty(point.claim)} · 期末结余 ${W.fmtQty(closing)} · 结余校验 ${W.fmtQty(opening)} + ${W.fmtQty(inbound)} − ${pending ? '待补录' : W.fmtQty(consumption)} = ${W.fmtQty(closing)}`;
-      const openingLabel = `<text class="mgmt-bar-label ml-bar-value" x="${xOpening + barW / 2}" y="${Math.max(18, openRect.y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(opening))}</text>`;
-      const inboundLabel = inbound !== 0
-        ? `<text class="mgmt-bar-label ml-bar-value" x="${xInbound + barW / 2}" y="${Math.max(18, inboundRect.y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(inbound))}</text>`
-        : '';
-      const consumptionLabel = pending
-        ? `<text class="ml-pending-label" x="${xConsumption + barW / 2}" y="${Math.max(24, zeroY - 10)}" text-anchor="middle">待补录</text>`
-        : consumption > 0
-          ? `<text class="mgmt-bar-label ml-bar-value" x="${xConsumption + barW / 2}" y="${Math.max(18, consumptionRect.y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(consumption))}</text>`
-          : '';
-      const closingLabel = `<text class="mgmt-bar-label ml-bar-value" x="${xClosing + barW / 2}" y="${Math.max(18, closeRect.y - 6)}" text-anchor="middle">${W.esc(mgmtCompact(closing))}</text>`;
-      const connector = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="5 4"/>`;
-      const links = [
-        connector(xOpening + barW, yAt(opening), xInbound, yAt(opening)),
-        connector(xInbound + barW, yAt(afterInbound), xConsumption, yAt(afterInbound)),
-        connector(xConsumption + barW, yAt(closing), xClosing, yAt(closing))
-      ].join('');
-      const markers = [];
-      if (point.consumptionWarningCount > 0) {
-        markers.push(`<g class="ml-warn-dot" data-ml-warn-month="${W.esc(point.month)}" data-ml-warn-kind="consumption" data-ml-warn-count="${point.consumptionWarningCount}" data-mgmt-tip="${W.esc(`${point.month} · 超领预警 ${point.consumptionWarningCount} 条，点击查看`)}"><title>${W.esc(`${point.month} · 超领预警 ${point.consumptionWarningCount} 条，点击查看`)}</title><circle cx="${centerX - 14}" cy="37" r="11" fill="${ML_COLORS.danger}"/><text x="${centerX - 14}" y="41" text-anchor="middle" class="ml-warn-dot-text">${point.consumptionWarningCount}</text></g>`);
-      }
-      if (point.backlogWarningCount > 0) {
-        markers.push(`<g class="ml-warn-dot" data-ml-warn-month="${W.esc(point.month)}" data-ml-warn-kind="backlog" data-ml-warn-count="${point.backlogWarningCount}" data-mgmt-tip="${W.esc(`${point.month} · 积压预警 ${point.backlogWarningCount} 条，点击查看`)}"><title>${W.esc(`${point.month} · 积压预警 ${point.backlogWarningCount} 条，点击查看`)}</title><circle cx="${centerX + 14}" cy="37" r="11" fill="${ML_COLORS.backlog}"/><text x="${centerX + 14}" y="41" text-anchor="middle" class="ml-warn-dot-text">${point.backlogWarningCount}</text></g>`);
-      }
-      const accountingBadge = point.month === ledger.startMonth
-        ? `<g class="ml-start-badge"><rect x="${centerX - 27}" y="8" width="54" height="20" rx="10" fill="#eff6ff" stroke="#bfdbfe"/><text x="${centerX}" y="22" text-anchor="middle">建账月</text></g>`
-        : '';
-      return `<g class="ml-month-group ${selectedMonth === point.month ? 'selected' : ''}" data-ml-month-click="${W.esc(point.month)}" data-ml-month="${W.esc(point.month)}" data-ml-opening="${opening}" data-ml-inbound="${inbound}" data-ml-consumption="${consumption}" data-ml-claim="${W.num(point.claim)}" data-ml-closing="${closing}" data-ml-consumption-pending="${pending ? '1' : '0'}" data-ml-cons-warn="${point.consumptionWarningCount}" data-ml-backlog-warn="${point.backlogWarningCount}" data-ml-warning-count="${point.consumptionWarningCount + point.backlogWarningCount}">
-        ${accountingBadge}${markers.join('')}
-        <rect class="ml-month-hit" x="${left + groupW * index + 4}" y="${top}" width="${groupW - 8}" height="${plotH}" fill="transparent"/>
-        ${links}
-        ${openRect.h > 0 ? `<rect class="mgmt-bar ml-bar ml-bar-opening" data-ml-bar="opening" x="${xOpening}" y="${openRect.y}" width="${barW}" height="${openRect.h}" rx="4" fill="${ML_COLORS.opening}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>` : ''}
-        ${inboundRect.h > 0 ? `<rect class="mgmt-bar ml-bar ml-bar-inbound" data-ml-bar="inbound" x="${xInbound}" y="${inboundRect.y}" width="${barW}" height="${inboundRect.h}" rx="4" fill="${ML_COLORS.inbound}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>` : ''}
-        ${!pending && consumptionRect.h > 0 ? `<rect class="mgmt-bar ml-bar ml-bar-consumption" data-ml-bar="consumption" x="${xConsumption}" y="${consumptionRect.y}" width="${barW}" height="${consumptionRect.h}" rx="4" fill="${ML_COLORS.consumption}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>` : ''}
-        ${closeRect.h > 0 ? `<rect class="mgmt-bar ml-bar ml-bar-closing" data-ml-bar="closing" x="${xClosing}" y="${closeRect.y}" width="${barW}" height="${closeRect.h}" rx="4" fill="${ML_COLORS.closing}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>` : ''}
-        ${openingLabel}${inboundLabel}${consumptionLabel}${closingLabel}
-        <text class="mgmt-axis-label ml-month-label" x="${centerX}" y="${height - 26}" text-anchor="middle">${W.esc(mlMonthLabel(point.month, !sameYear))}</text>
-      </g>`;
-    }).join('');
-    const arrows = points.slice(0, -1).map((point, index) => {
-      const next = points[index + 1];
-      const currentCenter = left + groupW * (index + 0.5);
-      const nextCenter = left + groupW * (index + 1.5);
-      const x1 = currentCenter - totalW / 2 + barW * 3 + gap * 3 + barW;
-      const x2 = nextCenter - totalW / 2;
-      const y = yAt(point.closing);
-      return `<line class="ml-carry-arrow" x1="${x1}" y1="${y}" x2="${x2}" y2="${yAt(next.opening)}" stroke="#64748b" stroke-width="1.4" stroke-dasharray="7 5" marker-end="url(#ml-arrow)"/>`;
-    }).join('');
-    const legend = mgmtLegend([
-      { label: '期初结余', color: ML_COLORS.opening },
-      { label: '本月入库', color: ML_COLORS.inbound },
-      { label: '本月消耗', color: ML_COLORS.consumption },
-      { label: '期末结余', color: ML_COLORS.closing },
-      { label: '超领预警', color: ML_COLORS.danger },
-      { label: '积压预警', color: ML_COLORS.backlog }
-    ], 'dot');
-    return `<div class="mgmt-chart-shell ml-chart-shell">${legend}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg ml-waterfall-svg" data-ml-chart="waterfall" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="月度库存结转瀑布图">${defs}${grid}${arrows}${groups}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
-  }
-
-  function mlDepartmentChart(monthData, selectedDept, ledger) {
-    const rows = monthData ? monthData.departments.filter(row =>
-      row.opening !== 0 || row.inbound !== 0 || row.consumption !== 0 || row.claim !== 0 || row.closing !== 0
-    ) : [];
-    if (!rows.length) return mgmtChartEmpty('暂无数据');
-    const width = Math.max(860, rows.length * 156 + 120);
-    const height = 350;
-    const left = 66;
-    const right = 28;
-    const top = 58;
-    const bottom = 58;
-    const plotW = width - left - right;
-    const plotH = height - top - bottom;
-    const scale = mgmtAxisScale(Math.max(1, ...rows.flatMap(row => [row.claim, row.consumption, row.closing])));
-    const yAt = value => top + plotH - (W.num(value) / scale.max) * plotH;
-    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(mgmtCompact(value))}</text>`).join('');
-    const groupW = plotW / rows.length;
-    const barW = Math.min(40, Math.max(15, groupW * 0.20));
-    const gap = 8;
-    const totalW = barW * 2 + gap;
-    const bars = rows.map((row, index) => {
-      const centerX = left + groupW * (index + 0.5);
-      const x0 = centerX - totalW / 2;
-      const xClaim = x0;
-      const xConsumption = x0 + barW + gap;
-      const claimY = yAt(row.claim);
-      const claimH = Math.max(0, yAt(0) - claimY);
-      const consumptionY = yAt(row.consumption);
-      const consumptionH = Math.max(0, yAt(0) - consumptionY);
-      const pending = row.consumptionPending;
-      const tip = `${monthData.month} · ${row.dept} · 期初结余 ${W.fmtQty(row.opening)} · 入库 ${W.fmtQty(row.inbound)} · 领用 ${W.fmtQty(row.claim)} · 消耗 ${pending ? '待补录' : W.fmtQty(row.consumption)} · 结余 ${W.fmtQty(row.closing)}`;
-      const markers = [];
-      if (row.consumptionWarningCount > 0) {
-        markers.push(`<g class="ml-warn-dot" data-ml-warn-month="${W.esc(monthData.month)}" data-ml-warn-dept="${W.esc(row.dept)}" data-ml-warn-kind="consumption" data-mgmt-tip="${W.esc(`${row.dept} · 超领预警 ${row.consumptionWarningCount} 条`)}"><title>${W.esc(`${row.dept} · 超领预警 ${row.consumptionWarningCount} 条`)}</title><circle cx="${centerX - 13}" cy="30" r="10" fill="${ML_COLORS.danger}"/><text x="${centerX - 13}" y="34" text-anchor="middle" class="ml-warn-dot-text">${row.consumptionWarningCount}</text></g>`);
-      }
-      if (row.backlogWarningCount > 0) {
-        markers.push(`<g class="ml-warn-dot" data-ml-warn-month="${W.esc(monthData.month)}" data-ml-warn-dept="${W.esc(row.dept)}" data-ml-warn-kind="backlog" data-mgmt-tip="${W.esc(`${row.dept} · 积压预警 ${row.backlogWarningCount} 条`)}"><title>${W.esc(`${row.dept} · 积压预警 ${row.backlogWarningCount} 条`)}</title><circle cx="${centerX + 13}" cy="30" r="10" fill="${ML_COLORS.backlog}"/><text x="${centerX + 13}" y="34" text-anchor="middle" class="ml-warn-dot-text">${row.backlogWarningCount}</text></g>`);
-      }
-      return `<g class="ml-dept-group ${selectedDept === row.dept ? 'selected' : ''}" data-ml-dept-click="${W.esc(row.dept)}" data-ml-dept="${W.esc(row.dept)}" data-ml-dept-opening="${row.opening}" data-ml-dept-inbound="${row.inbound}" data-ml-dept-claim="${row.claim}" data-ml-dept-consumption="${row.consumption}" data-ml-dept-closing="${row.closing}" data-ml-dept-cons-warn="${row.consumptionWarningCount}" data-ml-dept-backlog-warn="${row.backlogWarningCount}">
-        <rect class="ml-dept-hit" x="${left + groupW * index + 3}" y="${top}" width="${groupW - 6}" height="${plotH}" fill="transparent"/>
-        ${markers.join('')}
-        <rect class="mgmt-bar ml-dept-claim" x="${xClaim}" y="${claimY}" width="${barW}" height="${claimH}" rx="4" fill="${ML_COLORS.claim}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>
-        ${!pending ? `<rect class="mgmt-bar ml-dept-consumption" x="${xConsumption}" y="${consumptionY}" width="${barW}" height="${consumptionH}" rx="4" fill="${ML_COLORS.consumption}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title></rect>` : ''}
-        ${row.claim > 0 ? `<text class="mgmt-bar-label ml-bar-value" x="${xClaim + barW / 2}" y="${Math.max(16, claimY - 6)}" text-anchor="middle">${W.esc(mgmtCompact(row.claim))}</text>` : ''}
-        ${pending ? `<text class="ml-pending-label" x="${xConsumption + barW / 2}" y="${Math.max(24, yAt(0) - 9)}" text-anchor="middle">待补录</text>` : row.consumption > 0 ? `<text class="mgmt-bar-label ml-bar-value" x="${xConsumption + barW / 2}" y="${Math.max(16, consumptionY - 6)}" text-anchor="middle">${W.esc(mgmtCompact(row.consumption))}</text>` : ''}
-        <text class="mgmt-axis-label ml-dept-label" x="${centerX}" y="${height - 22}" text-anchor="middle"><title>${W.esc(row.dept)}</title>${W.esc(invShortName(row.dept, 11))}</text>
-      </g>`;
-    }).join('');
-    const legend = mgmtLegend([
-      { label: '本月领用', color: ML_COLORS.claim },
-      { label: '本月消耗', color: ML_COLORS.consumption },
-      { label: '超领预警', color: ML_COLORS.danger },
-      { label: '积压预警', color: ML_COLORS.backlog }
-    ], 'dot');
-    return `<div class="mgmt-chart-shell ml-chart-shell">${legend}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg ml-dept-svg" data-ml-chart="department" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${W.esc(monthData.month)} 部门领用与消耗对比">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
-  }
-
-  function mlTurnoverChart(points, ledger) {
-    if (!points.length) return mgmtChartEmpty('暂无数据');
-    const mapped = points.map(point => {
-      const ratio = point.claim > 0 ? point.closing / point.claim : null;
-      const noClaim = point.claim === 0 && point.closing > 0;
-      const risk = point.backlogWarning || point.consumptionWarning;
-      return { ...point, ratio, noClaim, risk };
-    });
-    const ratios = mapped.map(row => row.ratio).filter(value => value != null);
-    if (!ratios.length && !mapped.some(row => row.noClaim)) return mgmtChartEmpty('暂无数据');
-    const threshold = ledger.thresholdRatio;
-    const scale = mgmtAxisScale(Math.max(threshold * 1.25, ...ratios, 0.5));
-    const width = Math.max(820, mapped.length * 112 + 140);
-    const height = 320;
-    const left = 62;
-    const right = 28;
-    const top = 34;
-    const bottom = 52;
-    const plotW = width - left - right;
-    const plotH = height - top - bottom;
-    const yAt = value => top + plotH - (Math.max(0, W.num(value)) / scale.max) * plotH;
-    const xAt = index => mapped.length <= 1 ? left + plotW / 2 : left + index * plotW / (mapped.length - 1);
-    const grid = scale.ticks.map(value => `<line x1="${left}" y1="${yAt(value)}" x2="${width - right}" y2="${yAt(value)}" stroke="${value === 0 ? '#cbd5e1' : '#e5e7eb'}"/><text x="${left - 10}" y="${yAt(value) + 4}" text-anchor="end" class="mgmt-axis-label">${W.esc(Number(value.toFixed(2)))}</text>`).join('');
-    const thresholdY = yAt(threshold);
-    const thresholdLine = `<line class="ml-threshold-line" x1="${left}" y1="${thresholdY}" x2="${width - right}" y2="${thresholdY}" stroke="${ML_COLORS.consumption}" stroke-width="1.8" stroke-dasharray="6 4"/><text x="${width - right}" y="${Math.max(14, thresholdY - 7)}" text-anchor="end" class="mgmt-axis-label" style="fill:#b45309;font-weight:700">${threshold.toFixed(2)}</text>`;
-    const lineSegments = [];
-    for (let index = 1; index < mapped.length; index += 1) {
-      const previous = mapped[index - 1];
-      const current = mapped[index];
-      if (previous.ratio == null || current.ratio == null) continue;
-      lineSegments.push(`<line x1="${xAt(index - 1)}" y1="${yAt(previous.ratio)}" x2="${xAt(index)}" y2="${yAt(current.ratio)}" stroke="${previous.risk || current.risk ? ML_COLORS.consumption : ML_COLORS.inbound}" stroke-width="2.5" stroke-linecap="round"/>`);
-    }
-    const dots = mapped.map((row, index) => {
-      const x = xAt(index);
-      const tip = `${row.month} · 库存/领用比 ${row.ratio == null ? (row.noClaim ? '无领用' : '—') : row.ratio.toFixed(2)} · 期末结余 ${W.fmtQty(row.closing)} · 本月领用 ${W.fmtQty(row.claim)} · 消耗 ${row.consumptionPending ? '待补录' : W.fmtQty(row.consumption)} · 超领预警 ${row.consumptionWarningCount} 条 · 积压预警 ${row.backlogWarningCount} 条`;
-      if (row.ratio != null) {
-        const fill = row.consumptionWarningCount > 0 ? ML_COLORS.danger : row.backlogWarningCount > 0 ? ML_COLORS.backlog : ML_COLORS.inbound;
-        return `<g class="ml-turnover-point" data-ml-turnover-month="${W.esc(row.month)}" data-ml-ratio="${row.ratio.toFixed(2)}" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title><circle cx="${x}" cy="${yAt(row.ratio)}" r="6" fill="${fill}"/></g>`;
-      }
-      if (row.noClaim) {
-        const y = Math.max(top + 12, yAt(threshold * 1.18));
-        return `<g class="ml-turnover-point" data-ml-turnover-month="${W.esc(row.month)}" data-ml-noclaim="1" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title><path d="M ${x} ${y - 7} L ${x + 7} ${y} L ${x} ${y + 7} L ${x - 7} ${y} Z" fill="${ML_COLORS.backlog}"/><text x="${x}" y="${y + 21}" text-anchor="middle" class="mgmt-axis-label" style="fill:#b45309">无领用</text></g>`;
-      }
-      return '';
-    }).join('');
-    const sameYear = new Set(mapped.map(row => row.month.slice(0, 4))).size === 1;
-    const xLabels = mapped.map((row, index) => `<text x="${xAt(index)}" y="${height - 16}" text-anchor="middle" class="mgmt-axis-label">${W.esc(mlMonthLabel(row.month, !sameYear))}</text>`).join('');
-    const legend = mgmtLegend([
-      { label: '库存/领用比', color: ML_COLORS.inbound },
-      { label: `阈值 ${threshold.toFixed(2)}`, color: ML_COLORS.consumption },
-      { label: '超领', color: ML_COLORS.danger },
-      { label: '积压', color: ML_COLORS.backlog }
-    ], 'dot');
-    return `<div class="mgmt-chart-shell ml-chart-shell">${legend}<div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg ml-turnover-svg" data-ml-chart="turnover" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="库存周转与预警趋势">${grid}${thresholdLine}${lineSegments.join('')}${dots}${xLabels}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
-  }
-
-  function mlFlag(kind, active, count) {
-    const label = kind === 'consumption' ? '超领' : '积压';
-    const cls = active ? (kind === 'consumption' ? 'red' : 'yellow') : 'gray';
-    return `<span class="tag ${cls} ml-flag">${label} ${Number(active ? (count == null ? 1 : count) : 0)}</span>`;
-  }
-
-  function mlMaterialDetailRow(row) {
-    const receiptRows = row.receipts.map(item => `<tr><td>${W.esc(item.date || '—')}</td><td class="num-cell">${W.fmtQty(item.qty)}</td><td><code>${W.esc(item.id)}</code></td><td>${W.esc(item.purchaseId || item.ref || '—')}</td><td>${W.esc(item.recvBy || '—')}</td></tr>`).join('');
-    const dispatchRows = row.dispatches.map(item => `<tr><td>${W.esc(item.date || '—')}</td><td class="num-cell">${W.fmtQty(item.qty)}</td><td><code>${W.esc(item.id)}</code></td><td>${W.esc(item.region || '—')}</td><td>${W.esc(item.claimant || '—')}</td></tr>`).join('');
-    const consumptionRows = row.consumptionEntries.map(item => `<tr><td>${W.esc(item.date || '—')}</td><td class="num-cell">${W.fmtQty(item.qty)}</td><td>${W.esc(item.raw || '—')}</td><td>${W.esc(item.purchaseId || '—')}</td></tr>`).join('');
-    const sections = [
-      `<div class="ml-trace-block"><h4>入库记录</h4>${receiptRows ? `<div class="twrap"><table class="ml-trace-table"><thead><tr><th>签收日期</th><th>入库数量</th><th>签收单号</th><th>关联申领</th><th>签收人</th></tr></thead><tbody>${receiptRows}</tbody></table></div>` : '<div class="muted">本月无入库记录</div>'}</div>`,
-      `<div class="ml-trace-block"><h4>领用记录</h4>${dispatchRows ? `<div class="twrap"><table class="ml-trace-table"><thead><tr><th>下发日期</th><th>领用数量</th><th>发货号/领料单号</th><th>分发区域</th><th>领用人</th></tr></thead><tbody>${dispatchRows}</tbody></table></div>` : '<div class="muted">本月无领用记录</div>'}</div>`,
-      `<div class="ml-trace-block"><h4>消耗补录</h4>${consumptionRows ? `<div class="twrap"><table class="ml-trace-table"><thead><tr><th>申领日期</th><th>补录消耗</th><th>原始值</th><th>来源申领</th></tr></thead><tbody>${consumptionRows}</tbody></table></div>` : `<div class="tag ${row.consumptionPending ? 'yellow' : 'gray'}">${row.consumptionPending ? '待补录' : '无消耗记录'}</div>`}</div>`
-    ].join('');
-    return `<tr class="ml-material-detail-row"><td colspan="10"><div class="ml-trace-grid">${sections}</div></td></tr>`;
-  }
-
-  function mlMaterialTable(rows, selectedKey, month, dept) {
-    if (!rows.length) return mgmtChartEmpty('暂无数据');
-    const sorted = rows.slice().sort((a, b) => {
-      const score = row => Number(row.consumptionWarning) * 2 + Number(row.backlogWarning);
-      return score(b) - score(a) || b.closing - a.closing || a.materialName.localeCompare(b.materialName, 'zh-CN');
-    }).map(row => {
-      const selected = selectedKey === row.key;
-      const refs = row.refs.length
-        ? row.refs.slice(0, 2).map(id => `<span class="ml-doc-chip" title="${W.esc(id)}">#${W.esc(String(id).slice(-8))}</span>`).join('') + (row.refs.length > 2 ? `<span class="ml-doc-more">+${row.refs.length - 2}</span>` : '')
-        : '<span class="muted">—</span>';
-      const main = `<tr class="ml-material-row ${selected ? 'selected' : ''}" data-ml-material-row="${W.esc(row.key)}" data-ml-material-opening="${row.opening}" data-ml-material-inbound="${row.inbound}" data-ml-material-claim="${row.claim}" data-ml-material-consumption="${row.consumption}" data-ml-material-closing="${row.closing}" data-ml-material-pending="${row.consumptionPending ? '1' : '0'}" tabindex="0" aria-selected="${selected ? 'true' : 'false'}">
-        <td><b>${W.esc(row.materialName)}</b>${row.materialSpec ? `<br><span class="muted">${W.esc(row.materialSpec)}</span>` : ''}</td>
-        <td>${W.esc(row.materialCode || '—')}</td>
-        <td class="num-cell">${W.fmtQty(row.opening)}</td>
-        <td class="num-cell">${W.fmtQty(row.inbound)}</td>
-        <td class="num-cell">${W.fmtQty(row.claim)}</td>
-        <td class="num-cell">${row.consumptionPending ? '<span class="tag yellow">待补录</span>' : W.fmtQty(row.consumption)}</td>
-        <td class="num-cell"><b>${W.fmtQty(row.closing)}</b></td>
-        <td class="ml-flag-cell">${mlFlag('consumption', row.consumptionWarning, 1)}${mlFlag('backlog', row.backlogWarning, 1)}</td>
-        <td>${refs}</td>
-        <td><button type="button" class="btn sm" data-ml-material-toggle="${W.esc(row.key)}">${selected ? '收起' : '展开'}</button></td>
-      </tr>`;
-      return selected ? main + mlMaterialDetailRow(row) : main;
-    }).join('');
-    return `<div class="twrap ml-material-wrap"><table class="ml-material-table"><thead><tr><th>物料</th><th>存货编码</th><th class="num-cell">期初</th><th class="num-cell">入库</th><th class="num-cell">领用</th><th class="num-cell">消耗</th><th class="num-cell">结余</th><th>预警状态</th><th>发货号/领料单号</th><th>操作</th></tr></thead><tbody>${sorted}</tbody></table></div>`;
-  }
-
-  function mlOpenInfoModal(ledger) {
-    openModal(modalShell('统计口径说明', `
-      <div class="ml-info-grid">
-        <div><b>建账起点</b><span>首个文员实收签收月份；该月期初结余固定为 0。</span></div>
-        <div><b>本月入库</b><span>按签收日期归月，取文员实收数量（验收合格入库），来源于到货签收记录。</span></div>
-        <div><b>本月消耗</b><span>读取行政模板“月消耗量”补录值，按申领日期归月；未补录显示“待补录”，不回退为发料领用数量。</span></div>
-        <div><b>本月领用</b><span>按下发日期归月的顶层分发数量，仅用于部门与物料下钻，不重复计入库存结转守恒。</span></div>
-        <div><b>结余公式</b><span>期末结余 = 期初结余 + 本月入库 − 本月消耗；下月期初自动等于上月期末。</span></div>
-        <div><b>预警规则</b><span>超领：本月消耗 &gt; 本月领用；积压：库存/领用比 &gt; ${ledger.thresholdRatio.toFixed(2)}（阈值 ${ledger.thresholdPct}%），或结余 &gt; 0 且本月无领用。消耗待补录月份不触发误报。</span></div>
-        <div><b>数据更新</b><span>${W.esc(ledger.updatedText)} · 批次 #${ledger.dataVersion}</span></div>
-        <div><b>时间轴</b><span>仅渲染建账月以来有库存流水的月份；10/11 月无流水时不会生成 0 高度柱。</span></div>
-      </div>
-    `, '<button class="btn pri" onclick="closeModal()">关闭</button>'), '760px');
-  }
-
-  function mlOpenWarnings(points, options) {
-    const opts = options || {};
-    const allRows = mlWarningRowsForMonths(points);
-    const rows = allRows.filter(row =>
-      (!opts.month || row.month === opts.month) &&
-      (!opts.dept || row.dept === opts.dept) &&
-      (!opts.kind || row.kind === opts.kind)
-    );
-    const scope = [
-      opts.month ? `月份 ${opts.month}` : '',
-      opts.dept ? `部门 ${opts.dept}` : '',
-      opts.kind ? (opts.kind === 'consumption' ? '超领预警' : '积压预警') : ''
-    ].filter(Boolean).join(' · ') || '全部预警';
-    const body = rows.map((row, index) => `<tr class="ml-warning-row" data-ml-warning-row="${index}">
-      <td><span class="tag ${row.kind === 'consumption' ? 'red' : 'yellow'}">${row.kind === 'consumption' ? '超领' : '积压'}</span></td>
-      <td>${W.esc(row.month)}</td>
-      <td>${W.esc(row.dept)}</td>
-      <td>${W.esc(row.materialCode || '—')}</td>
-      <td><b>${W.esc(row.materialName)}</b>${row.materialSpec ? `<br><span class="muted">${W.esc(row.materialSpec)}</span>` : ''}</td>
-      <td class="num-cell">${W.fmtQty(row.closing)}</td>
-      <td class="num-cell">${W.fmtQty(row.claim)}</td>
-      <td class="num-cell">${W.fmtQty(row.consumption)}</td>
-      <td class="num-cell">${row.ratio == null ? '无领用' : row.ratio.toFixed(2)}</td>
-      <td class="num-cell">${row.excessPct == null ? '—' : `${row.excessPct.toFixed(1)}%`}</td>
-      <td class="ml-warning-rule">${W.esc(row.rule)}</td>
-    </tr>`).join('');
-    openModal(modalShell(`预警明细 · ${W.esc(scope)}`, `
-      <div class="ml-warning-modal-summary"><span>共 ${rows.length} 条</span><span class="tag red">超领 ${rows.filter(row => row.kind === 'consumption').length}</span><span class="tag yellow">积压 ${rows.filter(row => row.kind === 'backlog').length}</span></div>
-      <div class="twrap" style="max-height:520px"><table class="ml-warning-table"><thead><tr><th>类型</th><th>月份</th><th>部门</th><th>存货编码</th><th>物料</th><th class="num-cell">库存</th><th class="num-cell">领用</th><th class="num-cell">消耗</th><th class="num-cell">库存/领用比</th><th class="num-cell">超出比例</th><th>触发规则</th></tr></thead><tbody>${body || '<tr><td colspan="11" class="empty">暂无数据</td></tr>'}</tbody></table></div>
-    `, `<button class="btn" onclick="closeModal()">关闭</button><button class="btn pri" id="mlWarningModalExport" ${rows.length ? '' : 'disabled'}>导出预警明细</button>`), '1460px');
-    const exportButton = $('#mlWarningModalExport');
-    if (exportButton) exportButton.onclick = () => mlExportRows('warning', rows, { month: opts.month || '', dept: opts.dept || '' });
-    document.querySelectorAll('#modalBox [data-ml-warning-row]').forEach(node => {
-      node.onclick = () => {
-        const item = rows[Number(node.dataset.mlWarningRow)];
-        if (item) mlOpenWarningTrace(item);
-      };
-    });
-  }
-
-  function mlOpenWarningTrace(item) {
-    const ratioText = item.ratio == null ? '无领用' : item.ratio.toFixed(2);
-    const excessText = item.excessPct == null ? '—' : `${item.excessPct.toFixed(1)}%`;
-    openModal(modalShell(`预警依据 · ${W.esc(item.materialName)}`, `
-      <div class="ml-info-grid">
-        <div><b>预警类型</b><span>${item.kind === 'consumption' ? '超领预警' : '库存积压预警'}</span></div>
-        <div><b>月份 / 部门</b><span>${W.esc(item.month)} · ${W.esc(item.dept)}</span></div>
-        <div><b>物料</b><span>${W.esc(item.materialCode || '—')} · ${W.esc(item.materialName)}</span></div>
-        <div><b>库存结余</b><span>${W.fmtQty(item.closing)}</span></div>
-        <div><b>本月领用</b><span>${W.fmtQty(item.claim)}</span></div>
-        <div><b>本月消耗</b><span>${item.row && item.row.consumptionPending ? '待补录' : W.fmtQty(item.consumption)}</span></div>
-        <div><b>库存/领用比</b><span>${W.esc(ratioText)}</span></div>
-        <div><b>超出比例</b><span>${W.esc(excessText)}</span></div>
-        <div><b>触发依据</b><span>${W.esc(item.rule)}</span></div>
-      </div>
-    `, '<button class="btn pri" onclick="closeModal()">关闭</button>'), '680px');
-  }
-
-  function mlExportRows(scope, warningRows, options) {
-    const opts = options || {};
-    const summaryRows = [
-      ['物资申领与消耗追溯 · 库存结转预警'],
-      ['本月', opts.month || '全部'],
-      ['部门', opts.dept || '全部'],
-      ['预警类型', opts.kind ? (opts.kind === 'consumption' ? '超领预警' : '积压预警') : '全部'],
-      [],
-      ['预警类型', '月份', '部门', '存货编码', '物料名称', '库存', '领用', '消耗', '库存/领用比', '超出比例', '触发规则'],
-      ...warningRows.map(row => [row.kind === 'consumption' ? '超领预警' : '积压预警', row.month, row.dept, row.materialCode || '', row.materialName, row.closing, row.claim, row.consumption, row.ratio == null ? '无领用' : Number(row.ratio.toFixed(2)), row.excessPct == null ? '' : Number(row.excessPct.toFixed(1)), row.rule])
-    ];
-    W.xlsxBuild([{ name: '预警明细', rows: summaryRows }]).then(bytes => {
-      W.downloadBlob(bytes, `库存结转_预警明细_${opts.month || '全部'}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'monthledger', '', `导出库存结转预警明细（${opts.month || '全部月份'}）`);
-      W.saveState();
-      W.toast('预警明细已导出');
-    }).catch(error => W.toast('导出失败：' + error.message));
-  }
-
-  async function mlExportDashboard(scope, ledger, months, options) {
-    const opts = options || {};
-    const points = (months || []).map(month => calcMonth(month, ledger));
-    const summary = mlRangeSummary(months, ledger);
-    const allWarnings = mlWarningRowsForMonths(points).filter(row =>
-      (!opts.month || row.month === opts.month) &&
-      (!opts.dept || row.dept === opts.dept) &&
-      (!opts.kind || row.kind === opts.kind)
-    );
-    const start = months && months.length ? months[0] : '';
-    const end = months && months.length ? months[months.length - 1] : '';
-    const overviewRows = [
-      ['物资申领与消耗追溯 · 月度库存结转看板'],
-      ['统计期间', start, end],
-      ['建账月份', ledger.startMonth],
-      ['积压阈值', `${ledger.thresholdPct}%`],
-      ['数据更新', ledger.updatedText],
-      ['数据批次', ledger.dataVersion],
-      [],
-      ['指标', '数量'],
-      ['期初结余', summary.opening],
-      ['本期入库', summary.inbound],
-      ['本期领用', summary.claim],
-      ['本期消耗', summary.consumptionPending ? '待补录' : summary.consumption],
-      ['期末结余', summary.closing],
-      ['超领预警', summary.consumptionWarningCount],
-      ['积压预警', summary.backlogWarningCount]
-    ];
-    const monthRows = [
-      ['月份', '期初结余', '本月入库', '本月消耗', '消耗状态', '本月领用', '期末结余', '超领预警', '积压预警', '消耗补录条目', '消耗候选条目'],
-      ...points.map(row => [
-        row.month, row.opening, row.inbound,
-        row.consumptionPending ? '待补录' : row.consumption,
-        row.consumptionStatus === 'pending' ? '待补录' : row.consumptionStatus === 'partial' ? '部分待补录' : row.consumptionStatus === 'recorded' ? '已补录' : '无数据',
-        row.claim, row.closing, row.consumptionWarningCount, row.backlogWarningCount, row.consumptionEntryCount, row.consumptionCandidateCount
-      ])
-    ];
-    const deptRows = [['月份', '部门', '期初结余', '入库', '领用', '消耗', '结余', '超领预警', '积压预警']];
-    for (const point of points) {
-      if (opts.month && point.month !== opts.month) continue;
-      for (const dept of point.departments) {
-        if (opts.dept && dept.dept !== opts.dept) continue;
-        deptRows.push([point.month, dept.dept, dept.opening, dept.inbound, dept.claim, dept.consumptionPending ? '待补录' : dept.consumption, dept.closing, dept.consumptionWarningCount, dept.backlogWarningCount]);
-      }
-    }
-    const materialRows = [['月份', '部门', '存货编码', '物料名称', '规格型号', '期初', '入库', '领用', '消耗', '消耗状态', '结余', '超领', '积压', '发货号/领料单号']];
-    for (const point of points) {
-      if (opts.month && point.month !== opts.month) continue;
-      for (const material of point.materials) {
-        if (opts.dept && material.dept !== opts.dept) continue;
-        materialRows.push([
-          point.month, material.dept, material.materialCode, material.materialName, material.materialSpec,
-          material.opening, material.inbound, material.claim,
-          material.consumptionPending ? '待补录' : material.consumption,
-          material.consumptionPending ? '待补录' : material.consumptionRecorded ? '已补录' : '无记录',
-          material.closing,
-          material.consumptionWarning ? 1 : 0,
-          material.backlogWarning ? 1 : 0,
-          material.refs.join('；')
-        ]);
-      }
-    }
-    const warningRows = [
-      ['预警类型', '月份', '部门', '存货编码', '物料名称', '规格型号', '库存', '领用', '消耗', '库存/领用比', '超出比例', '触发规则'],
-      ...allWarnings.map(row => [
-        row.kind === 'consumption' ? '超领预警' : '积压预警',
-        row.month, row.dept, row.materialCode || '', row.materialName, row.materialSpec || '',
-        row.closing, row.claim, row.consumption,
-        row.ratio == null ? '无领用' : Number(row.ratio.toFixed(2)),
-        row.excessPct == null ? '' : Number(row.excessPct.toFixed(1)),
-        row.rule
-      ])
-    ];
-    const infoRows = [
-      ['统计口径说明'],
-      ['建账起点', '首个文员实收签收月份；该月期初结余固定为 0。'],
-      ['本月入库', '按签收日期归月，取文员实收数量（验收合格入库）。'],
-      ['本月消耗', '读取行政模板“月消耗量”补录值，按申领日期归月；未补录显示待补录，不回退为发料领用数量。'],
-      ['本月领用', '按下发日期归月的顶层分发数量，仅用于部门与物料下钻，不重复计入库存结转守恒。'],
-      ['结余公式', '期末结余 = 期初结余 + 本月入库 − 本月消耗；下月期初 = 上月期末。'],
-      ['预警规则', `超领：本月消耗 > 本月领用；积压：库存/领用比 > ${ledger.thresholdRatio.toFixed(2)}（阈值 ${ledger.thresholdPct}%），或结余 > 0 且本月无领用。`],
-      ['数据更新', ledger.updatedText],
-      ['数据批次', ledger.dataVersion]
-    ];
-    const sheets = [
-      { name: '概览', rows: overviewRows },
-      { name: '月度库存结转', rows: monthRows },
-      { name: '部门对比', rows: deptRows },
-      { name: '物料明细', rows: materialRows },
-      { name: '预警明细', rows: warningRows },
-      { name: '统计口径', rows: infoRows }
-    ];
-    const scopeNames = { all: '全部', month: '月度', dept: '部门', material: '物料', warning: '预警' };
-    const names = scope === 'all'
-      ? sheets
-      : scope === 'month'
-        ? [sheets[0], sheets[1], sheets[4], sheets[5]]
-        : scope === 'dept'
-          ? [sheets[0], sheets[2], sheets[4], sheets[5]]
-          : scope === 'material'
-            ? [sheets[0], sheets[3], sheets[4], sheets[5]]
-            : [sheets[0], sheets[4], sheets[5]];
-    try {
-      const bytes = await W.xlsxBuild(names);
-      W.downloadBlob(bytes, `申领库存结转_${scopeNames[scope] || '全部'}_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'monthledger', '', `导出月度库存结转看板（${scopeNames[scope] || '全部'}，${start} 至 ${end}，部门：${opts.dept || '全部'}）`);
-      W.saveState();
-      W.toast('库存结转看板已导出');
-    } catch (error) { W.toast('导出失败：' + error.message); }
-  }
-
-  function renderMonthLedgerDashboard() {
-    const pane = $('#pane-monthledger');
-    if (!pane) return;
-    FILTER.mlThreshold = mlThresholdPct(FILTER.mlThreshold);
-    const ledger = mlBuildLedger({ thresholdPct: FILTER.mlThreshold });
-    const activeMonths = ledger.activeMonths;
-    if (!FILTER.mlStart || !activeMonths.includes(FILTER.mlStart)) FILTER.mlStart = activeMonths[0] || ledger.startMonth;
-    if (!FILTER.mlEnd || !activeMonths.includes(FILTER.mlEnd)) FILTER.mlEnd = activeMonths[activeMonths.length - 1] || FILTER.mlStart;
-    if (FILTER.mlEnd < FILTER.mlStart) [FILTER.mlStart, FILTER.mlEnd] = [FILTER.mlEnd, FILTER.mlStart];
-    const visibleMonths = activeMonths.filter(month => month >= FILTER.mlStart && month <= FILTER.mlEnd);
-    const points = visibleMonths.map(month => calcMonth(month, ledger));
-    if (FILTER.mlMonth && !visibleMonths.includes(FILTER.mlMonth)) FILTER.mlMonth = '';
-    const selectedMonth = FILTER.mlMonth || '';
-    const selectedMonthData = selectedMonth ? calcMonth(selectedMonth, ledger) : null;
-    if (FILTER.mlDept && (!selectedMonthData || !selectedMonthData.departments.some(dept => dept.dept === FILTER.mlDept))) {
-      FILTER.mlDept = '';
-    }
-    const selectedDept = FILTER.mlDept || '';
-    const materialRows = selectedMonthData && selectedDept
-      ? selectedMonthData.materials.filter(row => row.dept === selectedDept)
-      : [];
-    if (FILTER.mlMaterial && !materialRows.some(row => row.key === FILTER.mlMaterial)) FILTER.mlMaterial = '';
-    const selectedMaterial = FILTER.mlMaterial || '';
-    const summary = mlRangeSummary(visibleMonths, ledger);
-    const warningRows = mlWarningRowsForMonths(points);
-    const rangeText = visibleMonths.length
-      ? visibleMonths[0] === visibleMonths[visibleMonths.length - 1]
-        ? visibleMonths[0]
-        : `${visibleMonths[0]} 至 ${visibleMonths[visibleMonths.length - 1]}`
-      : '无库存流水';
-    const currentMonth = W.thisMonth();
-    const quickRange = kind => {
-      if (!activeMonths.length) return ['', ''];
-      if (kind === 'all') return [activeMonths[0], activeMonths[activeMonths.length - 1]];
-      if (kind === 'current') {
-        const value = activeMonths.includes(currentMonth) ? currentMonth : activeMonths[activeMonths.length - 1];
-        return [value, value];
-      }
-      const end = activeMonths[activeMonths.length - 1];
-      const startCandidates = dashPreviousMonths(end, 6).filter(month => activeMonths.includes(month));
-      return [startCandidates[0] || activeMonths[0], end];
-    };
-    const quickButtons = [['all', '全部月份'], ['6', '近6个月'], ['current', '本月']].map(([kind, label]) =>
-      `<button type="button" class="btn sm ml-range-btn" data-ml-range="${kind}">${label}</button>`
-    ).join('');
-    const waterfall = mlWaterfallChart(points, selectedMonth, ledger);
-    const deptChart = selectedMonthData ? mlDepartmentChart(selectedMonthData, selectedDept, ledger) : '';
-    const materialTable = selectedDept ? mlMaterialTable(materialRows, selectedMaterial, selectedMonth, selectedDept) : '';
-    const turnoverChart = mlTurnoverChart(points, ledger);
-    const consumptionValue = summary.consumptionPending ? '待补录' : W.fmtQty(summary.consumption);
-    const consumptionSub = summary.consumptionPending
-      ? `${summary.consumptionPendingMonths.length} 个月待补录`
-      : summary.consumptionPartial
-        ? `含 ${summary.consumptionPendingDataMonths.length} 个待补录月份`
-        : '按行政模板月消耗量补录';
-    const toHandle = summary.warningCount + summary.consumptionPendingMonths.length;
-    const infoTitle = `建账月 ${ledger.startMonth}；期初结余=0；期末结余=期初+入库−消耗；本月领用不重复计入结转；库存/领用积压阈值 ${ledger.thresholdRatio.toFixed(2)}（${ledger.thresholdPct}%）；数据更新 ${ledger.updatedText}，批次 #${ledger.dataVersion}`;
-    const kpis = `
-      <div class="ml-kpi-grid">
-        <div class="ml-kpi green" data-ml-kpi="opening"><span class="l">期初结余</span><span class="v">${W.fmtQty(summary.opening)}</span><span class="s">${W.esc(visibleMonths[0] || '无数据')}${visibleMonths[0] === ledger.startMonth ? ' · 建账月' : ''}</span></div>
-        <div class="ml-kpi blue" data-ml-kpi="inbound"><span class="l">本期入库</span><span class="v">${W.fmtQty(summary.inbound)}</span><span class="s">文员实收</span></div>
-        <div class="ml-kpi cyan" data-ml-kpi="claim"><span class="l">本期领用</span><span class="v">${W.fmtQty(summary.claim)}</span><span class="s">顶层下发</span></div>
-        <div class="ml-kpi orange" data-ml-kpi="consumption"><span class="l">本期消耗</span><span class="v">${consumptionValue}</span><span class="s">${consumptionSub}</span></div>
-        <div class="ml-kpi purple" data-ml-kpi="closing"><span class="l">期末结余</span><span class="v">${W.fmtQty(summary.closing)}</span><span class="s">${W.esc(visibleMonths[visibleMonths.length - 1] || '无数据')}</span></div>
-      </div>`;
-    const insight = `
-      <div class="card ml-insight">
-        <div class="ml-insight-head"><h3>管理结论</h3><span class="muted">数据更新 ${W.esc(ledger.updatedText)} · 批次 #${ledger.dataVersion}</span></div>
-        <div class="ml-insight-body">
-          <span>本期入库 <b>${W.fmtQty(summary.inbound)}</b></span>
-          <span>本期消耗 <b>${summary.consumptionPending ? '待补录' : W.fmtQty(summary.consumption)}</b></span>
-          <span>期末结余 <b>${W.fmtQty(summary.closing)}</b></span>
-        </div>
-        <div class="ml-insight-tags">
-          <span class="tag ${summary.consumptionWarningCount ? 'red' : 'gray'}">超领 ${summary.consumptionWarningCount}</span>
-          <span class="tag ${summary.backlogWarningCount ? 'yellow' : 'gray'}">呆滞 ${summary.backlogWarningCount}</span>
-          <span class="tag ${toHandle ? 'blue' : 'gray'}">需处理 ${toHandle}</span>
-        </div>
-      </div>`;
-    pane.innerHTML = `
-      <div class="card ml-filter-card">
-        <div class="ml-head">
-          <div class="ml-head-title"><h3>物资申领与消耗追溯看板</h3><span class="ml-period-badge">${W.esc(rangeText)}</span></div>
-          <div class="ml-head-actions">
-            <button type="button" class="btn sm" id="mlInfo" title="${W.esc(infoTitle)}">统计口径</button>
-            <button type="button" class="btn pri sm" id="mlExportAll" ${visibleMonths.length ? '' : 'disabled'}>导出看板</button>
-          </div>
-        </div>
-        <div class="ml-filter-row">
-          <label>开始月份<input type="month" id="mlStart" value="${W.esc(FILTER.mlStart)}" data-ml-start></label>
-          <label>结束月份<input type="month" id="mlEnd" value="${W.esc(FILTER.mlEnd)}" data-ml-end></label>
-          <label>积压阈值（%）<input type="number" id="mlThreshold" min="0" max="500" step="1" value="${W.esc(FILTER.mlThreshold)}" data-ml-threshold></label>
-          <div class="ml-range-buttons">${quickButtons}</div>
-          <div class="ml-updated">数据更新：${W.esc(ledger.updatedText)} · 批次 #${ledger.dataVersion}</div>
-        </div>
-      </div>
-      ${kpis}
-      ${insight}
-      <div class="card ml-chart-card" id="ml-stage-month">
-        <div class="ml-card-head"><h3>月度库存结转</h3><div class="ml-card-actions"><button type="button" class="btn sm" data-ml-export="month" ${visibleMonths.length ? '' : 'disabled'}>导出月度</button></div></div>
-        ${waterfall}
-      </div>
-      ${selectedMonth ? `<div class="card ml-chart-card" id="ml-stage-dept">
-        <div class="ml-card-head"><div><h3>${W.esc(selectedMonth)} 部门领用与消耗对比</h3></div><div class="ml-card-actions"><button type="button" class="btn sm" data-ml-back-month>返回月度</button><button type="button" class="btn sm" data-ml-export="dept" ${selectedMonthData ? '' : 'disabled'}>导出部门</button></div></div>
-        ${deptChart}
-      </div>` : ''}
-      ${selectedDept ? `<div class="card ml-detail-card" id="ml-stage-material">
-        <div class="ml-card-head"><div><h3>${W.esc(selectedMonth)} · ${W.esc(selectedDept)} 物料明细</h3></div><div class="ml-card-actions"><button type="button" class="btn sm" data-ml-back-dept>返回部门</button><button type="button" class="btn sm" data-ml-export="material" ${materialRows.length ? '' : 'disabled'}>导出物料</button></div></div>
-        ${materialTable}
-      </div>` : ''}
-      <div class="card ml-chart-card" id="ml-warning-section">
-        <div class="ml-card-head">
-          <div class="ml-warning-title"><h3>库存周转与预警</h3><span class="tag red">超领 ${summary.consumptionWarningCount}</span><span class="tag yellow">积压 ${summary.backlogWarningCount}</span></div>
-          <div class="ml-card-actions"><button type="button" class="btn sm" id="mlWarningsBtn" ${warningRows.length ? '' : 'disabled'}>查看预警明细</button><button type="button" class="btn sm" data-ml-export="warning" ${warningRows.length ? '' : 'disabled'}>导出预警</button></div>
-        </div>
-        ${turnoverChart}
-      </div>`;
-    const applyRange = () => {
-      let start = $('#mlStart').value || activeMonths[0] || ledger.startMonth;
-      let end = $('#mlEnd').value || start;
-      if (end < start) [start, end] = [end, start];
-      FILTER.mlStart = start;
-      FILTER.mlEnd = end;
-      FILTER.mlMonth = '';
-      FILTER.mlDept = '';
-      FILTER.mlMaterial = '';
-      W.renderAll();
-    };
-    $('#mlStart').onchange = applyRange;
-    $('#mlEnd').onchange = applyRange;
-    $('#mlThreshold').onchange = () => {
-      FILTER.mlThreshold = mlSaveThreshold($('#mlThreshold').value);
-      W.renderAll();
-    };
-    pane.querySelectorAll('[data-ml-range]').forEach(button => {
-      button.onclick = () => {
-        const [start, end] = quickRange(button.dataset.mlRange);
-        if (!start || !end) return;
-        FILTER.mlStart = start;
-        FILTER.mlEnd = end;
-        FILTER.mlMonth = '';
-        FILTER.mlDept = '';
-        FILTER.mlMaterial = '';
-        W.renderAll();
-      };
-    });
-    $('#mlInfo').onclick = () => mlOpenInfoModal(ledger);
-    $('#mlExportAll').onclick = () => mlExportDashboard('all', ledger, visibleMonths, {});
-    pane.querySelectorAll('[data-ml-export]').forEach(button => {
-      button.onclick = () => {
-        const scope = button.dataset.mlExport;
-        const options = scope === 'material' ? { month: selectedMonth, dept: selectedDept } : {};
-        mlExportDashboard(scope, ledger, visibleMonths, options);
-      };
-    });
-    pane.querySelectorAll('[data-ml-back-month]').forEach(button => button.onclick = () => {
-      FILTER.mlMonth = '';
-      FILTER.mlDept = '';
-      FILTER.mlMaterial = '';
-      W.renderAll();
-      requestAnimationFrame(() => { const element = $('#ml-stage-month'); if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    });
-    pane.querySelectorAll('[data-ml-back-dept]').forEach(button => button.onclick = () => {
-      FILTER.mlDept = '';
-      FILTER.mlMaterial = '';
-      W.renderAll();
-      requestAnimationFrame(() => { const element = $('#ml-stage-dept'); if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    });
-    pane.querySelectorAll('[data-ml-month-click]').forEach(node => node.onclick = event => {
-      if (event.target.closest('.ml-warn-dot')) return;
-      FILTER.mlMonth = node.dataset.mlMonthClick;
-      FILTER.mlDept = '';
-      FILTER.mlMaterial = '';
-      W.renderAll();
-      requestAnimationFrame(() => { const element = $('#ml-stage-dept'); if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    });
-    pane.querySelectorAll('[data-ml-dept-click]').forEach(node => node.onclick = event => {
-      if (event.target.closest('.ml-warn-dot')) return;
-      FILTER.mlDept = node.dataset.mlDeptClick;
-      FILTER.mlMaterial = '';
-      W.renderAll();
-      requestAnimationFrame(() => { const element = $('#ml-stage-material'); if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    });
-    pane.querySelectorAll('[data-ml-material-row]').forEach(row => {
-      const toggle = () => {
-        const key = row.dataset.mlMaterialRow;
-        FILTER.mlMaterial = FILTER.mlMaterial === key ? '' : key;
-        W.renderAll();
-        requestAnimationFrame(() => {
-          const selected = document.querySelector(`#ml-stage-material [data-ml-material-row="${CSS.escape(key)}"]`);
-          if (selected) selected.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
-      };
-      row.onclick = event => {
-        if (event.target.closest('button')) return;
-        toggle();
-      };
-      row.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
-      };
-    });
-    pane.querySelectorAll('[data-ml-material-toggle]').forEach(button => button.onclick = event => {
-      event.stopPropagation();
-      const key = button.dataset.mlMaterialToggle;
-      FILTER.mlMaterial = FILTER.mlMaterial === key ? '' : key;
-      W.renderAll();
-    });
-    pane.querySelectorAll('.ml-warn-dot').forEach(node => node.onclick = event => {
-      event.stopPropagation();
-      const month = node.dataset.mlWarnMonth || selectedMonth || '';
-      const dept = node.dataset.mlWarnDept || '';
-      const kind = node.dataset.mlWarnKind || '';
-      mlOpenWarnings(points, { month, dept, kind });
-    });
-    pane.querySelectorAll('[data-ml-turnover-month]').forEach(node => node.onclick = () => {
-      FILTER.mlMonth = node.dataset.mlTurnoverMonth;
-      FILTER.mlDept = '';
-      FILTER.mlMaterial = '';
-      W.renderAll();
-      requestAnimationFrame(() => { const element = $('#ml-stage-dept'); if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    });
-    $('#mlWarningsBtn').onclick = () => mlOpenWarnings(points, {});
     bindManagementChartTips(pane);
   }
 
@@ -7263,7 +6003,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.55服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.56服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -8116,7 +6856,7 @@
   }
 
   /* ---------------- 接线 ---------------- */
-  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, mgmtFilteredPurchases, mgmtFilteredConsumption, invAllRows, invFilterRows, invSnapshot, sfBuildBase, sfComputeFlow, sfPeriodSummary, sfRangeMaterialRows, sfDepartmentRows, sfIntQty, mlBuildLedger, calcMonth, mlRangeSummary, mlWarningRowsForMonths, mlMaterialTable, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
+  W.testHooks = { templateRows, OA_HEADERS, purchaseTemplateHeaders: OA_HEADERS, purchaseDuplicatePlan, dashboardRecords, filterDashboardRecords, summarizeDashboardRecords, dashboardTrend, dashboardConsumptionDetails, filterDashboardConsumptionDetails, summarizeDashboardConsumptionDetails, dashboardOverview, mgmtOverview, mgmtDepartmentRows, mgmtTrendPoints, mgmtMaterialRows, mgmtFilteredPurchases, mgmtFilteredConsumption, invAllRows, invFilterRows, invSnapshot, sfBuildBase, sfComputeFlow, sfPeriodSummary, sfRangeMaterialRows, sfDepartmentRows, sfIntQty, sfWarningTurnoverChart, ovSnapshot, ovSummary, ovTypeRows, ovDepartmentRows, ovTrendPoints };
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $('#meChip').onclick = showMeModal;
   $('#syncPill').onclick = () => { switchTab('settings'); };
@@ -8130,7 +6870,6 @@
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
         case 'stockflow': renderStockFlowDashboard(); break;
-        case 'monthledger': renderMonthLedgerDashboard(); break;
         case 'inventory': renderInventoryDashboard(); break;
         case 'materials': renderMaterials(); break;
         case 'purchases': renderPurchases(); break;
@@ -8176,11 +6915,7 @@
     sfPeriodSummary,
     sfRangeMaterialRows,
     sfDepartmentRows,
-    mlBuildLedger,
-    calcMonth,
-    mlRangeSummary,
-    mlWarningRowsForMonths,
-    mlMaterialTable,
+    sfWarningTurnoverChart,
     ovSnapshot,
     ovSummary,
     ovTypeRows,

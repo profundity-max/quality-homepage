@@ -31,15 +31,17 @@ try {
   await page.goto(origin, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('#pane-stockflow.act #sf-stage-month'));
   assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
-  assert.equal(await page.locator('#tabs button').count(), 9);
+  assert.equal(await page.locator('#tabs button').count(), 8);
   assert.equal(await page.getByRole('button', { name: '总览仪表盘', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '管理看板', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '仪表盘', exact: true }).count(), 0);
   assert.equal(await page.locator('#pane-overview, #pane-management, #pane-dashboard').count(), 0);
+  assert.equal(await page.locator('#tabs [data-tab="monthledger"]').count(), 0);
+  assert.equal(await page.locator('#pane-monthledger').count(), 0);
   assert.match(await page.locator('#tabs [data-tab="stockflow"]').textContent(), /总仪表盘/);
   assert.match(await page.locator('#pane-stockflow').textContent(), /总仪表盘/);
 
-  for (const legacy of ['overview', 'management', 'dashboard']) {
+  for (const legacy of ['overview', 'management', 'dashboard', 'monthledger']) {
     await page.goto('about:blank');
     await page.goto(`${origin}/#tab=${legacy}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => document.querySelector('#pane-stockflow.act #sf-stage-month'));
@@ -48,7 +50,7 @@ try {
   }
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 总仪表盘默认展示：旧总览仪表盘已移除，旧地址统一回退到总仪表盘');
+  console.log('PASS 总仪表盘默认展示：旧总览仪表盘与库存结转页已移除，旧地址统一回退到总仪表盘');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -103,7 +103,7 @@ try {
     await page.locator('#sfDeptApply').click();
   };
   await expectKpis(17, 42, 13, 1, 2);
-  assert.equal(await page.locator('#tabs button').count(), 9);
+  assert.equal(await page.locator('#tabs button').count(), 8);
   assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
   assert.equal(await page.locator('#tabs [data-tab="overview"]').count(), 0);
   assert.equal(await page.locator('#pane-overview').count(), 0);
@@ -121,8 +121,8 @@ try {
   assert.equal(await page.locator('#sf-warning-section .sf-warning-filter-bar .sf-warning-count').count(), 0);
   assert.ok(!(await page.locator('#pane-stockflow').textContent()).includes('OA测试物料'));
   assert.equal(await page.locator('#sfWarnPct').inputValue(), '15');
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
-  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.15（15%）/);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-turnover"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /阈值 1\.15/);
   assert.equal(await page.locator('#sfDeptSummary').textContent(), '全部部门');
   assert.equal(await page.locator('#pane-stockflow .mgmt-dept-chips').count(), 0);
   const allDeptOptionValues = await page.locator('#sfDeptPicker [data-sf-dept-option]').evaluateAll(nodes => nodes.map(node => node.value));
@@ -272,14 +272,16 @@ try {
     return box && box.top >= -100 && box.top < 600;
   });
   assert.equal(await page.locator('#sf-warning-section').count(), 1);
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-distribution"]').count(), 1);
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-turnover"]').count(), 1);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-distribution"]').count(), 0);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').count(), 0);
   assert.equal(await page.locator('#sf-warning-section .sf-threshold-line').count(), 1);
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
-  assert.ok(await page.locator('#sf-warning-section .sf-warning-cons-bar').count() > 0);
-  assert.ok(await page.locator('#sf-warning-section .sf-warning-backlog-bar').count() > 0);
-  assert.equal(await page.locator('#sf-warning-section .sf-warning-cons-bar[fill="#dc2626"]').count(), await page.locator('#sf-warning-section .sf-warning-cons-bar').count());
-  assert.equal(await page.locator('#sf-warning-section .sf-warning-backlog-bar[fill="#f59e0b"]').count(), await page.locator('#sf-warning-section .sf-warning-backlog-bar').count());
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-turnover"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.equal(await page.locator('#sf-warning-section .sf-warning-chart-card').count(), 1);
+  assert.deepEqual(
+    (await page.locator('#sf-warning-section .sf-warning-title-counts .tag').allTextContents()).map(text => text.trim()),
+    ['超领 1 条', '积压 1 条']
+  );
   assert.deepEqual(
     (await page.locator('#sf-warning-section .sf-warning-table thead th').allTextContents()).map(text => text.trim()),
     ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']
@@ -287,7 +289,13 @@ try {
 
   await page.locator('#sfWarnFilterReset').click();
   await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+  assert.deepEqual(
+    (await page.locator('#sf-warning-section .sf-warning-title-counts .tag').allTextContents()).map(text => text.trim()),
+    ['超领 1 条', '积压 2 条']
+  );
   const warningTableText = (await page.locator('#sf-warning-section .sf-warning-table').textContent()).replace(/\s+/g, ' ');
+  assert.match(warningTableText, /超领/);
+  assert.match(warningTableText, /积压/);
   assert.match(warningTableText, /口罩/);
   assert.match(warningTableText, /m-mask/);
   assert.match(warningTableText, /手套/);
@@ -295,31 +303,59 @@ try {
   assert.match(warningTableText, /无领用/);
   assert.match(warningTableText, /当月消耗 8 大于领用 0/);
 
-  await page.locator('#sfWarnType').selectOption('consumption');
-  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 1);
-  assert.match((await page.locator('#sf-warning-section .sf-warning-row').textContent()).replace(/\s+/g, ' '), /口罩/);
-  await page.locator('#sfWarnType').selectOption('');
-  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+  const syntheticWarningChart = await page.evaluate(() => {
+    const flow = {
+      monthlyRows: [
+        { month: '2026-01', opening: 0, purchase: 0, receipts: 5, consumption: 0, claim: 5, closing: 5, consumptionWarningCount: 0, backlogWarningCount: 0 },
+        { month: '2026-02', opening: 5, purchase: 0, receipts: 6, consumption: 0, claim: 6, closing: 6, consumptionWarningCount: 0, backlogWarningCount: 0 }
+      ],
+      deptRowsByMonth: new Map()
+    };
+    return window.WZ.testHooks.sfWarningTurnoverChart(flow, '2026-01', '2026-02', 15, [], '');
+  });
+  assert.match(syntheticWarningChart, /class="sf-turnover-line"/);
+  assert.match(syntheticWarningChart, /stroke="#2563eb"/);
+  assert.match(syntheticWarningChart, /class="sf-threshold-line"/);
+  assert.match(syntheticWarningChart, /stroke="#f59e0b"/);
 
-  await page.locator('#sf-warning-section [data-sf-warn-drill="dept"][data-sf-warn-dept="QC"] .sf-warning-backlog-bar').click();
-  await page.waitForFunction(() => document.querySelector('#sfWarnDept')?.value === 'QC' && document.querySelectorAll('#sf-warning-section [data-sf-warn-drill="material"]').length >= 2);
-  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-mask"]').count(), 1);
-  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-gloves"]').count(), 1);
-  assert.equal(await page.locator('#sf-warning-section [data-sf-warn-back]').count(), 1);
-
-  await page.locator('#sf-warning-section [data-sf-warn-drill="material"][data-sf-warn-material="m-mask"] .sf-warning-cons-bar').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('消耗异常预警明细'));
-  const drillWarningModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
-  assert.match(drillWarningModal, /m-mask/);
-  assert.match(drillWarningModal, /口罩/);
-  assert.match(drillWarningModal, /库存/);
-  assert.match(drillWarningModal, /领用/);
-  assert.match(drillWarningModal, /触发规则/);
+  const warningPoint = page.locator(`[data-sf-warn-point-month="${months.current}"]`);
+  assert.equal(await warningPoint.count(), 1);
+  assert.equal(await warningPoint.getAttribute('data-sf-warn-types'), '超领,积压');
+  assert.equal(await warningPoint.getAttribute('data-sf-warn-count'), '3');
+  const pointTip = await warningPoint.getAttribute('data-mgmt-tip');
+  assert.match(pointTip, /月份：/);
+  assert.match(pointTip, /库存：13/);
+  assert.match(pointTip, /领用：5/);
+  assert.match(pointTip, /库存\/领用比：2\.60/);
+  assert.match(pointTip, /超出比例：160\.0%/);
+  assert.match(pointTip, /预警类型：超领 1 条、积压 2 条/);
+  assert.equal(await warningPoint.locator('.sf-warn-point-tag.consumption').count(), 1);
+  assert.equal(await warningPoint.locator('.sf-warn-point-tag.backlog').count(), 1);
+  await warningPoint.locator('.sf-warn-point-hit').click();
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('预警明细'));
+  const pointModal = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
+  assert.match(pointModal, /口罩/);
+  assert.match(pointModal, /手套/);
+  assert.match(pointModal, /洗手液/);
+  assert.match(pointModal, /触发规则/);
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
 
-  await page.locator('#sf-warning-section [data-sf-warn-back]').click();
-  await page.waitForFunction(() => document.querySelector('#sfWarnDept')?.value === '' && document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+  await page.locator('#sfWarnDept').selectOption('QC');
+  await page.waitForFunction(() => document.querySelector('#sfWarnDept')?.value === 'QC');
+  assert.deepEqual(
+    (await page.locator('#sf-warning-section .sf-warning-title-counts .tag').allTextContents()).map(text => text.trim()),
+    ['超领 1 条', '积压 1 条']
+  );
+  await page.locator('#sfWarnFilterReset').click();
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
+
+  await page.locator('#sfWarnType').selectOption('consumption');
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 1);
+  assert.match((await page.locator('#sf-warning-section .sf-warning-row').textContent()).replace(/\s+/g, ' '), /口罩/);
+  assert.match((await page.locator('#sf-warning-section .sf-warning-row').textContent()).replace(/\s+/g, ' '), /超领/);
+  await page.locator('#sfWarnType').selectOption('');
+  await page.waitForFunction(() => document.querySelectorAll('#sf-warning-section .sf-warning-row').length === 3);
 
   await page.locator('#sf-warning-section .sf-warning-row').filter({ hasText: '口罩' }).click();
   await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('口罩 · 预警追溯'));
@@ -346,10 +382,10 @@ try {
   const maskWarningExport = warningExportRows.find(row => row[3] === 'm-mask');
   const glovesWarningExport = warningExportRows.find(row => row[3] === 'm-gloves');
   assert.ok(maskWarningExport, '预警导出缺少口罩记录');
-  assert.equal(maskWarningExport[0], '消耗异常');
+  assert.equal(maskWarningExport[0], '超领预警');
   assert.match(String(maskWarningExport[9]), /当月消耗 8 大于领用 0/);
   assert.ok(glovesWarningExport, '预警导出缺少手套记录');
-  assert.equal(glovesWarningExport[0], '库存积压');
+  assert.equal(glovesWarningExport[0], '积压预警');
   assert.equal(Number(glovesWarningExport[7]), 1.2);
   assert.equal(Number(glovesWarningExport[8]), 20);
 
@@ -361,7 +397,7 @@ try {
   }
 
   await page.locator('[data-sf-kpi="consumptionWarn"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('消耗异常预警明细'));
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('超领预警明细'));
   const consumptionWarnings = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
   assert.match(consumptionWarnings, /口罩/);
   assert.match(consumptionWarnings, /当月消耗 8 大于领用 0/);
@@ -369,7 +405,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#modalMask')?.classList.contains('show'));
 
   await page.locator('[data-sf-kpi="backlogWarn"]').click();
-  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('库存积压预警明细'));
+  await page.waitForFunction(() => document.querySelector('#modalBox')?.textContent?.includes('积压预警明细'));
   const backlogWarnings = (await page.locator('#modalBox').textContent()).replace(/\s+/g, ' ');
   assert.match(backlogWarnings, /手套/);
   assert.match(backlogWarnings, /洗手液/);
@@ -380,14 +416,14 @@ try {
   await page.locator('#sfWarnPct').dispatchEvent('change');
   await waitKpi('backlogWarn', 1);
   assert.equal(await kpi('consumptionWarn'), 1);
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.25');
-  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.25（25%）/);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-turnover"]').getAttribute('data-sf-threshold'), '1.25');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /阈值 1\.25/);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('WZ_STOCK_FLOW_CFG') || '{}').version), 2);
   await page.locator('#sfWarnPct').fill('15');
   await page.locator('#sfWarnPct').dispatchEvent('change');
   await waitKpi('backlogWarn', 2);
-  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-trend"]').getAttribute('data-sf-threshold'), '1.15');
-  assert.match(await page.locator('#sf-warning-section').textContent(), /1\.15（15%）/);
+  assert.equal(await page.locator('#sf-warning-section svg[data-sf-chart="warning-turnover"]').getAttribute('data-sf-threshold'), '1.15');
+  assert.match(await page.locator('#sf-warning-section').textContent(), /阈值 1\.15/);
 
   await page.locator('#sfStart').fill(months.previous);
   await page.locator('#sfStart').dispatchEvent('change');
@@ -463,7 +499,7 @@ try {
   assert.ok(!exported.materials.some(row => row.includes('OA测试物料')));
   assert.deepEqual(exported.warnings[0].slice(0, 10), ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']);
   assert.ok(exported.warnings.length >= 4);
-  assert.ok(exported.warnings.some(row => row.includes('口罩') && row.includes('消耗异常')));
+  assert.ok(exported.warnings.some(row => row.includes('口罩') && row.includes('超领预警')));
   assert.ok(exported.overview.some(row => row[0] === '预警筛选' && row[1] === '全部预警 · 全部部门'));
 
   await page.evaluate(() => {
@@ -476,11 +512,11 @@ try {
   await page.waitForFunction(() => document.querySelector('#sf-stage-month .mgmt-chart-empty'));
   await expectKpis(0, 0, 0, 0, 0);
   assert.match(await page.locator('#sf-stage-month').textContent(), /暂无数据/);
-  assert.equal(await page.locator('#sf-warning-section .mgmt-chart-empty').count(), 2);
+  assert.equal(await page.locator('#sf-warning-section .mgmt-chart-empty').count(), 1);
   assert.match(await page.locator('#sf-warning-section').textContent(), /暂无数据/);
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS 总仪表盘：实物流水口径、全量部门筛选、月度堆叠柱、部门对比柱、物料明细、消耗/积压预警、阈值配置、导出与空数据占位均正常');
+  console.log('PASS 总仪表盘：实物流水口径、全量部门筛选、月度堆叠柱、部门对比柱、物料明细、库存周转与预警趋势、超领/积压阈值、导出与空数据占位均正常');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
