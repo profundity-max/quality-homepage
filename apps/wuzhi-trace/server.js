@@ -37,6 +37,14 @@ function resolveRuntime(environment = process.env) {
     systemAdminNames: environment.WZ_SYSTEM_ADMIN_NAMES || '武欣雨,熊光芬',
     title: config.title || '物资申领与消耗追溯',
     token: environment.WZ_SHARE_TOKEN || config.token || '',
+    wecom: {
+      corpId: environment.WZ_WECOM_CORP_ID || '',
+      agentId: environment.WZ_WECOM_AGENT_ID || '',
+      secret: environment.WZ_WECOM_CORP_SECRET || '',
+      apiBase: environment.WZ_WECOM_API_BASE || 'https://qyapi.weixin.qq.com',
+    },
+    publicBaseUrl: environment.WZ_PUBLIC_BASE_URL || 'http://quality-server.local:8080',
+    enableAlertScheduler: environment.WZ_ALERT_SCHEDULER === '1',
   };
 }
 
@@ -52,6 +60,9 @@ function createApplication(environment = process.env) {
     ssoEnabled: runtime.ssoEnabled,
     systemAdminNames: runtime.systemAdminNames,
     keepBackups: runtime.keepBackups,
+    wecom: runtime.wecom,
+    publicBaseUrl: runtime.publicBaseUrl,
+    enableAlertScheduler: runtime.enableAlertScheduler,
   });
   return { ...application, runtime };
 }
@@ -88,6 +99,8 @@ if (require.main === module) {
       console.log(`  运行模式：${runtime.ssoEnabled ? '品集身份 SSO' : '独立/局域网'}`);
       console.log(`  数据目录：${runtime.dataDir}`);
       console.log(`  当前版本：v${getState().ver}`);
+      console.log(`  企业微信预警推送：${runtime.wecom.corpId && runtime.wecom.agentId && runtime.wecom.secret ? '已配置' : '未配置（仅保存配置与预警中心可用）'}`);
+      console.log(`  预警定时任务：${runtime.enableAlertScheduler ? '已启用' : '未启用'}`);
       if (!runtime.ssoEnabled) {
         for (const address of localAddresses()) {
           console.log(`  局域网地址：http://${address.address}:${runtime.port}/ (${address.name})`);

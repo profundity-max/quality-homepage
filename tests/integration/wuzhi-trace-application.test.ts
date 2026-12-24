@@ -37,6 +37,30 @@ describe("物资追溯应用受控入口", () => {
     );
   });
 
+  test("预警中心深链在登录后保留 alerts 页签", async () => {
+    context.signedIn = false;
+    process.env.APP_GATEWAY_SECRET = secret;
+    const denied = await launchApplication(
+      new Request("http://localhost/apps/wuzhi-trace/launch?tab=alerts"),
+    );
+    expect(denied.status).toBe(307);
+    expect(denied.headers.get("location")).toBe(
+      "/login?next=%2Fapps%2Fwuzhi-trace%2Flaunch%3Ftab%3Dalerts",
+    );
+
+    context.signedIn = true;
+    const launched = await launchApplication(
+      new Request("http://localhost/apps/wuzhi-trace/launch?tab=alerts", {
+        headers: { host: "localhost" },
+      }),
+    );
+    expect(launched.status).toBe(302);
+    const target = new URL(launched.headers.get("location")!);
+    expect(target.pathname).toBe("/wz/__qnexus_entry");
+    expect(target.searchParams.get("tab")).toBe("alerts");
+    expect(target.searchParams.get("token")).toBeTruthy();
+  });
+
   test("登录用户获得同源短期授权并携带完整身份", async () => {
     context.signedIn = true;
     process.env.APP_GATEWAY_SECRET = secret;

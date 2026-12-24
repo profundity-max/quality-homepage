@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.57 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.58 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -6,7 +6,7 @@ window.WZ = (function () {
   const FIELDS = ['name', 'spec', 'unit', 'safe', 'note', 'code', 'category', 'mid', 'qty', 'date', 'purpose', 'dest', 'dept',
     'pid', 'arrQty', 'arrDate', 'aid', 'recvQty', 'recvBy', 'recvAt', 'parentDept', 'parentDispatchId', 'dispatchLevel', 'region', 'at', 'byWho',
     'did', 'signer', 'sigData', 'sigAt', 'role', 'action', 'entity', 'refId', 'detail', 'subordinateLeaderName',
-    'username', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
+    'username', 'wecomUserId', 'enabled', 'regions', 'supervisorId', 'requestSource', 'approvalStatus', 'reviewedBy', 'reviewedAt',
     'reviewComment', 'approvedBy', 'approvedAt', 'approvalComment', 'rejectedBy',
     'rejectedAt', 'rejectionReason', 'claimantId', 'claimantName', 'approvalMode',
     'reviewerId', 'reviewerName', 'reviewerUsername', 'approverId', 'approverName',
@@ -1847,6 +1847,7 @@ window.WZ = (function () {
     members: {
       name: ['姓名', '成员姓名', '人员姓名'],
       username: ['品集账号', '账号', '用户名', '登录账号'],
+      wecomUserId: ['企业微信UserID', '企业微信 UserID', '企业微信账号', '企微账号', 'WeCom UserID'],
       role: ['业务角色', '角色', '身份'],
       region: ['所属区域', '区域', '领用区域'],
       dept: ['所属部门', '部门'],
@@ -1976,6 +1977,30 @@ window.WZ = (function () {
     return '';
   }
 
+  /* ---------------- 库存预警通知 API ---------------- */
+  function alertEndpoint(path) {
+    if (SYNC.mode !== 'server' || !SYNC.server) throw new Error('请先连接品集共享服务');
+    return String(SYNC.server).replace(/\/$/, '') + path;
+  }
+  async function alertRequest(path, options) {
+    const opts = options || {};
+    const headers = cloudHeaders(opts.body ? { 'content-type': 'application/json' } : {});
+    const response = await fetch(alertEndpoint(path), { ...opts, headers });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + response.status));
+    return body;
+  }
+  function alertConfigGet() { return alertRequest('/api/notifications/config'); }
+  function alertConfigSave(payload) { return alertRequest('/api/notifications/config', { method: 'PUT', body: JSON.stringify(payload) }); }
+  function alertList(filters) {
+    const params = new URLSearchParams();
+    Object.entries(filters || {}).forEach(([key, value]) => { if (value) params.set(key, value); });
+    const query = params.toString();
+    return alertRequest('/api/notifications/alerts' + (query ? '?' + query : ''));
+  }
+  function alertStatusUpdate(payload) { return alertRequest('/api/notifications/alerts/status', { method: 'POST', body: JSON.stringify(payload) }); }
+  function alertRun(payload) { return alertRequest('/api/notifications/run', { method: 'POST', body: JSON.stringify(payload || {}) }); }
+
   /* ---------------- boot ---------------- */
   let booted = false;
   function boot() {
@@ -2001,6 +2026,7 @@ window.WZ = (function () {
     scopeInfo, scopeLabel, adminKeyHint, normKey, verifyAdminKey, setShowAll, inScope, canOperateRec, teamStats,
     purchaseApprovalStatus, purchaseRequestSource, sourceSummary, memberById, memberRegions, membersForRegion, membersForDispatchScope, dispatchParentOfRegion, dispatchParentDepartments, dispatchRegionsForParent, canContinueDispatch, dispatchChildren, dispatchChildQty, dispatchRemainingQty, dispatchLevel, supervisorsForRegion,
     syncBundleText, syncBundleName, syncMergeText, syncCounts, getLastExportAt, markExported, recTouchTs,
+    alertConfigGet, alertConfigSave, alertList, alertStatusUpdate, alertRun,
     stockOf, burnRateOf, daysLeftOf, alertLevel, purchaseStatus, docStatus, pendingDocs, monthSummary,
     arrivalsOf, dispatchesOf, receiptOf, signoffOf, dispatchedOf,
     xlsxBuild, xlsxBuildOA, xlsxRead, csvParse, csvBuild, downloadBlob, normDate, guessMapping, IMP_MAP,

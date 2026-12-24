@@ -24,6 +24,7 @@ const {
   safeEqual,
 } = require('../application/identity');
 const { createStoreRepository } = require('../application/store-repository');
+const { createAlertNotificationService } = require('../application/alert-notification-service');
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_FUTURE_SKEW_MS = 10 * 60 * 1000;
@@ -97,6 +98,11 @@ function createServer({
   systemAdminNames = '武欣雨,熊光芬',
   keepBackups = 200,
   now = () => Date.now(),
+  wecom = {},
+  publicBaseUrl = 'http://quality-server.local:8080',
+  enableAlertScheduler = false,
+  alertFetchImpl,
+  alertSchedulerIntervalMs = 60000,
 }) {
   const repository = createStoreRepository({ dataDir, keepBackups });
   const systemAdministrators = normalizeAdminNames(systemAdminNames);
@@ -106,6 +112,15 @@ function createServer({
   let clientSequence = 0;
   let state = repository.load();
   let changes = [];
+  const alertService = createAlertNotificationService({
+    dataDir,
+    getState: () => state,
+    systemAdminNames,
+    publicBaseUrl,
+    wecom,
+    fetchImpl: alertFetchImpl,
+    now,
+  });
 
   const resolveIdentity = createIdentityResolver({
     ssoEnabled,
@@ -778,6 +793,8 @@ function createServer({
     });
   }
 
+  const closeAlertScheduler = enableAlertScheduler ? alertService.startScheduler(alertSchedulerIntervalMs) : () => {};
+
   const server = http.createServer(async (request, response) => {
     let url;
     try {
@@ -834,6 +851,68 @@ function createServer({
             typed.replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, ''),
           ),
         });
+        return;
+      }
+      if (url.pathname === '/api/notifications/config' && request.method === 'GET') {
+        const identity = requireIdentity(request, response);
+        if (!identity) return;
+        try {
+          sendJSON(response, 200, await alertService.getConfig(identity));
+        } catch (error) {
+          sendJSON(response, error.statusCode || 500, { ok: false, error: error.message });
+        }
+        return;
+      }
+      if (url.pathname === '/api/notifications/config' && request.method === 'PUT') {
+        const identity = requireIdentity(request, response);
+        if (!identity) return;
+        try {
+          const body = await readBody(request);
+          sendJSON(response, 200, await alertService.saveConfig(identity, body || {}));
+        } catch (error) {
+          sendJSON(response, error.statusCode || 500, { ok: false, error: error.message });
+        }
+        return;
+      }
+      if (url.pathname === '/api/notifications/alerts' && request.method === 'GET') {
+        const identity = requireIdentity(request, response);
+        if (!identity) return;
+        try {
+          sendJSON(response, 200, await alertService.listAlerts(identity, {
+            status: url.searchParams.get('status') || '',
+            type: url.searchParams.get('type') || '',
+            dept: url.searchParams.get('dept') || '',
+            month: url.searchParams.get('month') || '',
+          }));
+        } catch (error) {
+          sendJSON(response, error.statusCode || 500, { ok: false, error: error.message });
+        }
+        return;
+      }
+      if (url.pathname === '/api/notifications/alerts/status' && request.method === 'POST') {
+        const identity = requireIdentity(request, response);
+        if (!identity) return;
+        try {
+          const body = await readBody(request);
+          sendJSON(response, 200, await alertService.updateAlertStatus(identity, body || {}));
+        } catch (error) {
+          sendJSON(response, error.statusCode || 500, { ok: false, error: error.message });
+        }
+        return;
+      }
+      if (url.pathname === '/api/notifications/run' && request.method === 'POST') {
+        const identity = requireIdentity(request, response);
+        if (!identity) return;
+        if (!identity.systemAdmin) {
+          sendJSON(response, 403, { ok: false, error: '仅系统管理员可执行预警汇总推送' });
+          return;
+        }
+        try {
+          const body = await readBody(request);
+          sendJSON(response, 200, await alertService.run({ dryRun: Boolean(body && body.dryRun), manual: true, actor: identity.name || '' }));
+        } catch (error) {
+          sendJSON(response, error.statusCode || 500, { ok: false, error: error.message });
+        }
         return;
       }
       if (url.pathname === '/api/wipe' && request.method === 'POST') {
@@ -924,6 +1003,7 @@ function createServer({
   });
 
   function close() {
+    try { closeAlertScheduler(); } catch { }
     for (const client of sseClients.values()) {
       try {
         client.response.end();
@@ -942,6 +1022,7 @@ function createServer({
     close,
     getState: () => state,
     repository,
+    alertService,
     server,
   };
 }

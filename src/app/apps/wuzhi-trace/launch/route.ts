@@ -44,13 +44,17 @@ function resolvePortalOrigin(request: Request): string {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const requestUrl = new URL(request.url);
+  const tab = requestUrl.searchParams.get("tab") === "alerts" ? "alerts" : "";
   const session = await getCurrentSession();
   if (!session) {
     return new NextResponse(null, {
       status: 307,
       headers: {
         ...privateHeaders,
-        Location: loginPath("/apps/wuzhi-trace"),
+        Location: loginPath(
+          tab ? `/apps/wuzhi-trace/launch?tab=${tab}` : "/apps/wuzhi-trace",
+        ),
       },
     });
   }
@@ -66,6 +70,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
     const target = new URL("/wz/__qnexus_entry", resolvePortalOrigin(request));
     target.searchParams.set("token", token);
+    if (tab) target.searchParams.set("tab", tab);
     await recordApplicationLaunch(request, session, "wuzhi-trace");
     return new NextResponse(null, {
       status: 302,

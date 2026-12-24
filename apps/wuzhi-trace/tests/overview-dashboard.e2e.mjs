@@ -31,7 +31,7 @@ try {
   await page.goto(origin, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('#pane-stockflow.act #sf-stage-month'));
   assert.equal(await page.locator('#tabs button.act').getAttribute('data-tab'), 'stockflow');
-  assert.equal(await page.locator('#tabs button').count(), 8);
+  assert.equal(await page.locator('#tabs button').count(), 9);
   assert.equal(await page.getByRole('button', { name: '总览仪表盘', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '管理看板', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '仪表盘', exact: true }).count(), 0);
@@ -39,6 +39,8 @@ try {
   assert.equal(await page.locator('#tabs [data-tab="monthledger"]').count(), 0);
   assert.equal(await page.locator('#pane-monthledger').count(), 0);
   assert.match(await page.locator('#tabs [data-tab="stockflow"]').textContent(), /总仪表盘/);
+  assert.equal(await page.locator('#tabs [data-tab="alerts"]').count(), 1);
+  assert.equal(await page.locator('#pane-alerts').count(), 1);
   assert.match(await page.locator('#pane-stockflow').textContent(), /总仪表盘/);
 
   for (const legacy of ['overview', 'management', 'dashboard', 'monthledger']) {

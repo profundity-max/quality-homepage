@@ -6,12 +6,12 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 FROM dependencies AS operator
-COPY drizzle ./drizzle
-COPY scripts ./scripts
-COPY src ./src
-COPY tsconfig.json ./tsconfig.json
 RUN addgroup --system --gid 1001 qnexus \
   && adduser --system --uid 1001 --ingroup qnexus qnexus
+COPY --chown=qnexus:qnexus drizzle ./drizzle
+COPY --chown=qnexus:qnexus scripts ./scripts
+COPY --chown=qnexus:qnexus src ./src
+COPY --chown=qnexus:qnexus tsconfig.json ./tsconfig.json
 USER qnexus
 ENTRYPOINT ["npm", "run", "identity:bootstrap", "--"]
 

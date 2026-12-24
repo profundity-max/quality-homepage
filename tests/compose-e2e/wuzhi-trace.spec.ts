@@ -25,7 +25,7 @@ test("物资追溯应用只接受品集签名入口并在 SSO 后加载", async 
   await expect(application).toHaveURL(/\/wz\/#tab=stockflow$/);
   await expect(
     application.getByRole("heading", {
-      name: "物资申领与消耗追溯 V1.2.57",
+      name: "物资申领与消耗追溯 V1.2.58",
     }),
   ).toBeVisible();
   await expect(application.locator("#meName")).toHaveText(
@@ -55,4 +55,16 @@ test("物资追溯应用只接受品集签名入口并在 SSO 后加载", async 
       ),
     )
     .toBe(false);
+
+  await page.goto("/apps/wuzhi-trace/launch?tab=alerts");
+  await expect(page).toHaveURL(/\/wz\/\?tab=alerts#tab=alerts$/);
+  await expect(page.locator("#pane-alerts")).toHaveClass(/act/);
+  await expect(page.locator("#tabs button.act")).toHaveAttribute(
+    "data-tab",
+    "alerts",
+  );
+  await expect(page.locator("#pane-alerts .alert-center-card")).toBeVisible();
+  await expect(page.locator("#pane-alerts")).not.toContainText(
+    "读取预警数据失败",
+  );
 });

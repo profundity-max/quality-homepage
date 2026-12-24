@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.57 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.58 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -12,8 +12,9 @@
     } else
       localStorage.setItem('WZ_STOCK_FLOW_CFG', JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: 15 }));
   } catch (e) { }
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', alertStatus: '', alertType: '', alertDept: '', alertPeriod: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'stockflow';
+  let alertRenderSeq = 0;
   function importSheetEntries(sheets) {
     const meta = sheets && sheets.__sheetInfo;
     return Object.entries(sheets || {}).filter(([name]) => !(meta && meta.sheets && meta.sheets[name] && meta.sheets[name].hidden));
@@ -101,7 +102,7 @@
   }
 
   /* ---------------- 页签切换 ---------------- */
-  const VISIBLE_TABS = ['stockflow', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
+  const VISIBLE_TABS = ['stockflow', 'alerts', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
   function switchTab(t) {
     const target = VISIBLE_TABS.includes(t) ? t : 'stockflow';
     curTab = target;
@@ -875,7 +876,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.57 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.58 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -5757,6 +5758,341 @@
     $('#qAll').onclick = () => { FILTER.qry = 'all'; W.renderAll(); };
   }
 
+  /* ================= 库存预警中心 ================= */
+  function alertRatioText(alert) {
+    if (Number(alert.claim) > 0) return (Number(alert.closing) / Number(alert.claim)).toFixed(2);
+    return Number(alert.claim) === 0 && Number(alert.closing) > 0 ? '无领用' : '—';
+  }
+
+  function alertExcessText(alert) {
+    if (Number(alert.claim) > 0) return `${(((Number(alert.closing) - Number(alert.claim)) / Number(alert.claim)) * 100).toFixed(1)}%`;
+    return Number(alert.claim) === 0 && Number(alert.closing) > 0 ? '无领用' : '—';
+  }
+
+  function alertTimestamp(ts) {
+    const value = Number(ts);
+    return value > 0 ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—';
+  }
+
+  function alertTypeTags(alert) {
+    const labels = Array.isArray(alert.typeLabels) ? alert.typeLabels : (alert.types || []).map(type => type === 'consumption' ? '超领' : '积压');
+    return labels.map(label => `<span class="tag ${label === '超领' ? 'red' : 'yellow'}">${W.esc(label)}</span>`).join(' ');
+  }
+
+  function alertStatusTag(status) {
+    return status === 'resolved'
+      ? '<span class="tag green">已处理</span>'
+      : '<span class="tag red">待处理</span>';
+  }
+
+  function alertModal(alert) {
+    const reasons = (alert.reasons || []).map(reason => `<div class="sf-warning-item ${String(reason).includes('积压') ? 'yellow' : ''}">${W.esc(reason)}</div>`).join('');
+    const history = (alert.history || []).slice().reverse().map(item => `<tr>
+      <td>${W.esc(alertTimestamp(item.at))}</td><td>${W.esc(item.by || '—')}</td>
+      <td>${W.esc(item.from === 'resolved' ? '已处理' : '待处理')} → ${W.esc(item.to === 'resolved' ? '已处理' : '待处理')}</td>
+      <td>${W.esc(item.note || '—')}</td>
+    </tr>`).join('');
+    const actions = alert.canUpdate
+      ? `<textarea id="alertProcessNote" rows="2" placeholder="处理说明（选填）"></textarea>
+         <div class="frow" style="margin-top:8px"><button type="button" class="btn" id="alertMarkPending">标记待处理</button><button type="button" class="btn pri" id="alertMarkResolved">标记已处理</button></div>`
+      : '<p class="muted">当前账号对该预警只读；只有管理员或对应部门/区域负责人可以处理。</p>';
+    openModal(modalShell(`🔔 库存预警 · ${W.esc(alert.materialName || '—')}`, `
+      <div class="sf-detail-grid alert-detail-grid">
+        <div class="sf-detail-tile"><span class="l">状态</span><span class="v" style="font-size:16px">${alertStatusTag(alert.status)}</span></div>
+        <div class="sf-detail-tile"><span class="l">预警类型</span><span class="v" style="font-size:15px">${alertTypeTags(alert)}</span></div>
+        <div class="sf-detail-tile"><span class="l">统计周期</span><span class="v" style="font-size:15px">${W.esc(alert.periodStart && alert.periodEnd ? `${alert.periodStart} 至 ${alert.periodEnd}` : (alert.month || '—'))}</span></div>
+        <div class="sf-detail-tile"><span class="l">部门 / 区域</span><span class="v" style="font-size:17px">${W.esc(alert.dept || '—')}</span></div>
+        <div class="sf-detail-tile"><span class="l">库存</span><span class="v">${W.fmtQty(alert.closing)}</span></div>
+        <div class="sf-detail-tile"><span class="l">领用</span><span class="v">${W.fmtQty(alert.claim)}</span></div>
+        <div class="sf-detail-tile"><span class="l">消耗</span><span class="v">${W.fmtQty(alert.consumption)}</span></div>
+        <div class="sf-detail-tile"><span class="l">库存/领用比</span><span class="v">${W.esc(alertRatioText(alert))}</span></div>
+        <div class="sf-detail-tile"><span class="l">超出比例</span><span class="v">${W.esc(alertExcessText(alert))}</span></div>
+        <div class="sf-detail-tile"><span class="l">最近推送</span><span class="v" style="font-size:15px">${W.esc(alertTimestamp(alert.lastPushedAt))}</span></div>
+      </div>
+      <p class="muted" style="margin:8px 0">物品 ID：<b>${W.esc(alert.materialId || '—')}</b>${alert.materialCode ? ` · 存货编码：${W.esc(alert.materialCode)}` : ''}${alert.materialSpec ? ` · 规格：${W.esc(alert.materialSpec)}` : ''}</p>
+      <div class="sf-warning-panel">${reasons || '<div class="note info">当前预警规则命中，暂无额外原因。</div>'}</div>
+      <div class="alert-detail-actions">${actions}</div>
+      <h4 class="alert-detail-title">处理记录</h4>
+      <div class="twrap" style="max-height:220px"><table><thead><tr><th>时间</th><th>处理人</th><th>状态变化</th><th>说明</th></tr></thead><tbody>${history || '<tr><td colspan="4" class="empty">暂无处理记录</td></tr>'}</tbody></table></div>
+    `, '<button class="btn" onclick="closeModal()">关闭</button>'), '1040px');
+    const update = async status => {
+      const note = ($('#alertProcessNote')?.value || '').trim();
+      try {
+        const result = await W.alertStatusUpdate({ id: alert.id, status, note });
+        closeModal();
+        W.toast(status === 'resolved' ? '已标记为已处理' : '已标记为待处理');
+        if (result && result.alert) openAlertDetail(result.alert);
+        renderAlerts();
+      } catch (error) { W.toast('状态回写失败：' + error.message); }
+    };
+    if ($('#alertMarkPending')) $('#alertMarkPending').onclick = () => update('pending');
+    if ($('#alertMarkResolved')) $('#alertMarkResolved').onclick = () => update('resolved');
+  }
+
+  function openAlertDetail(alert) {
+    if (!alert) return;
+    alertModal(alert);
+  }
+
+  async function renderAlerts() {
+    const pane = $('#pane-alerts');
+    if (!pane) return;
+    const seq = ++alertRenderSeq;
+    pane.innerHTML = '<div class="card"><h3>🔔 库存预警</h3><p class="muted">正在读取预警数据…</p></div>';
+    try {
+      const data = await W.alertList();
+      if (seq !== alertRenderSeq) return;
+      const allAlerts = Array.isArray(data.alerts) ? data.alerts : [];
+      const depts = [...new Set(allAlerts.map(alert => alert.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+      const alertPeriod = alert => alert.periodStart && alert.periodEnd ? `${alert.periodStart}~${alert.periodEnd}` : (alert.month || '');
+      const periods = [...new Set(allAlerts.map(alertPeriod).filter(Boolean))].sort().reverse();
+      if (FILTER.alertDept && !depts.includes(FILTER.alertDept)) FILTER.alertDept = '';
+      if (FILTER.alertPeriod && !periods.includes(FILTER.alertPeriod)) FILTER.alertPeriod = '';
+      const visible = allAlerts.filter(alert =>
+        (!FILTER.alertStatus || alert.status === FILTER.alertStatus)
+        && (!FILTER.alertType || (alert.types || []).includes(FILTER.alertType))
+        && (!FILTER.alertDept || alert.dept === FILTER.alertDept)
+        && (!FILTER.alertPeriod || alertPeriod(alert) === FILTER.alertPeriod)
+      );
+      const pending = visible.filter(alert => alert.status !== 'resolved').length;
+      const resolved = visible.filter(alert => alert.status === 'resolved').length;
+      const consumption = visible.filter(alert => (alert.types || []).includes('consumption')).length;
+      const backlog = visible.filter(alert => (alert.types || []).includes('backlog')).length;
+      const statusOptions = [['', '全部状态'], ['pending', '待处理'], ['resolved', '已处理']].map(([value, label]) => `<option value="${value}" ${FILTER.alertStatus === value ? 'selected' : ''}>${label}</option>`).join('');
+      const typeOptions = [['', '全部类型'], ['consumption', '超领'], ['backlog', '积压']].map(([value, label]) => `<option value="${value}" ${FILTER.alertType === value ? 'selected' : ''}>${label}</option>`).join('');
+      const deptOptions = ['<option value="">全部部门 / 区域</option>', ...depts.map(dept => `<option value="${W.esc(dept)}" ${FILTER.alertDept === dept ? 'selected' : ''}>${W.esc(dept)}</option>`)].join('');
+      const periodOptions = ['<option value="">全部统计周期</option>', ...periods.map(period => `<option value="${W.esc(period)}" ${FILTER.alertPeriod === period ? 'selected' : ''}>${W.esc(period.replace('~', ' 至 '))}</option>`)].join('');
+      const rows = visible.map(alert => {
+        const action = alert.canUpdate
+          ? `<button type="button" class="btn sm ${alert.status === 'resolved' ? '' : 'pri'}" data-alert-quick="${alert.status === 'resolved' ? 'pending' : 'resolved'}" data-alert-id="${W.esc(alert.id)}">${alert.status === 'resolved' ? '标记待处理' : '标记已处理'}</button>`
+          : '';
+        const process = alert.status === 'resolved'
+          ? `${W.esc(alert.resolvedBy || '—')} · ${W.esc(alertTimestamp(alert.resolvedAt))}${alert.resolveNote ? `<br><span class="muted">${W.esc(alert.resolveNote)}</span>` : ''}`
+          : '<span class="muted">等待处理</span>';
+        return `<tr class="alert-row" data-alert-row="${W.esc(alert.id)}">
+          <td>${alertStatusTag(alert.status)}</td>
+          <td>${alertTypeTags(alert)}</td>
+          <td>${W.esc(alert.periodStart && alert.periodEnd ? `${alert.periodStart} 至 ${alert.periodEnd}` : (alert.month || '—'))}</td>
+          <td>${W.esc(alert.dept || '—')}</td>
+          <td><b>${W.esc(alert.materialName || '—')}</b>${alert.materialCode ? `<br><span class="muted">${W.esc(alert.materialCode)}</span>` : ''}</td>
+          <td class="alert-id-cell">${W.esc(alert.materialId || '—')}</td>
+          <td class="num-cell">${W.fmtQty(alert.closing)}</td>
+          <td class="num-cell">${W.fmtQty(alert.claim)}</td>
+          <td class="num-cell">${W.esc(alertRatioText(alert))}</td>
+          <td class="num-cell">${W.esc(alertExcessText(alert))}</td>
+          <td>${W.esc(alertTimestamp(alert.lastPushedAt))}</td>
+          <td>${process}</td>
+          <td class="alert-actions-cell"><button type="button" class="btn sm" data-alert-view="${W.esc(alert.id)}">查看</button> ${action}</td>
+        </tr>`;
+      }).join('');
+      const scopeNote = data.canManage
+        ? '管理员：全量预警接收与查看'
+        : (data.myScopes && data.myScopes.length ? `负责范围：${W.esc(data.myScopes.join('、'))}` : '当前账号尚未配置预警负责范围，请联系系统管理员');
+      pane.innerHTML = `<div class="card alert-center-card">
+        <div class="alert-center-head">
+          <div><h3>🔔 库存预警</h3><p class="muted">${scopeNote}</p></div>
+          <div class="alert-center-actions">
+            <button type="button" class="btn sm" id="alertRefresh">刷新</button>
+            ${data.canConfigure ? '<button type="button" class="btn sm" id="alertOpenSettings">预警设置</button>' : ''}
+          </div>
+        </div>
+        <div class="alert-center-meta">最近统计周期：<b>${W.esc(data.period?.start || '—')} 至 ${W.esc(data.period?.end || '—')}</b> · 最近推送：<b>${W.esc(alertTimestamp(data.summary?.lastScheduledAt))}</b></div>
+      </div>
+      <div class="mgmt-kpi-grid alert-kpi-grid">
+        <div class="mgmt-kpi red"><span class="l">待处理</span><span class="v">${pending}</span></div>
+        <div class="mgmt-kpi green"><span class="l">已处理</span><span class="v">${resolved}</span></div>
+        <div class="mgmt-kpi blue"><span class="l">超领</span><span class="v">${consumption}</span></div>
+        <div class="mgmt-kpi yellow"><span class="l">积压</span><span class="v">${backlog}</span></div>
+      </div>
+      <div class="card alert-filter-card">
+        <div class="mgmt-filter-bar">
+          <label>状态<select id="alertStatusFilter">${statusOptions}</select></label>
+          <label>预警类型<select id="alertTypeFilter">${typeOptions}</select></label>
+          <label>部门 / 区域<select id="alertDeptFilter">${deptOptions}</select></label>
+          <label>统计周期<select id="alertPeriodFilter">${periodOptions}</select></label>
+          <button type="button" class="btn sm" id="alertFilterReset">重置筛选</button>
+        </div>
+      </div>
+      <div class="card alert-table-card">
+        <div class="twrap alert-table-wrap">
+          <table class="alert-table">
+            <thead><tr><th>状态</th><th>预警类型</th><th>统计周期</th><th>部门 / 区域</th><th>物料名称</th><th>物品 ID</th><th class="num-cell">库存</th><th class="num-cell">领用</th><th class="num-cell">领用比</th><th class="num-cell">超出比例</th><th>最近推送</th><th>处理信息</th><th>操作</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="13" class="empty">暂无库存预警</td></tr>'}</tbody>
+          </table>
+        </div>
+        <p class="muted alert-table-count">共 ${visible.length} 条预警</p>
+      </div>`;
+      $('#alertRefresh').onclick = renderAlerts;
+      $('#alertOpenSettings') && ($('#alertOpenSettings').onclick = () => {
+        switchTab('settings');
+        requestAnimationFrame(() => { const el = $('#alertNotifySettings'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      });
+      $('#alertStatusFilter').onchange = event => { FILTER.alertStatus = event.target.value; renderAlerts(); };
+      $('#alertTypeFilter').onchange = event => { FILTER.alertType = event.target.value; renderAlerts(); };
+      $('#alertDeptFilter').onchange = event => { FILTER.alertDept = event.target.value; renderAlerts(); };
+      $('#alertPeriodFilter').onchange = event => { FILTER.alertPeriod = event.target.value; renderAlerts(); };
+      $('#alertFilterReset').onclick = () => {
+        FILTER.alertStatus = '';
+        FILTER.alertType = '';
+        FILTER.alertDept = '';
+        FILTER.alertPeriod = '';
+        renderAlerts();
+      };
+      const byId = new Map(allAlerts.map(alert => [alert.id, alert]));
+      pane.querySelectorAll('[data-alert-row]').forEach(row => {
+        row.onclick = event => {
+          if (event.target.closest('button')) return;
+          openAlertDetail(byId.get(row.dataset.alertRow));
+        };
+      });
+      pane.querySelectorAll('[data-alert-view]').forEach(button => {
+        button.onclick = event => { event.stopPropagation(); openAlertDetail(byId.get(button.dataset.alertView)); };
+      });
+      pane.querySelectorAll('[data-alert-quick]').forEach(button => {
+        button.onclick = async event => {
+          event.stopPropagation();
+          const id = button.dataset.alertId;
+          const status = button.dataset.alertQuick;
+          button.disabled = true;
+          try {
+            await W.alertStatusUpdate({ id, status, note: '' });
+            W.toast(status === 'resolved' ? '已标记为已处理' : '已标记为待处理');
+            await renderAlerts();
+          } catch (error) {
+            button.disabled = false;
+            W.toast('状态回写失败：' + error.message);
+          }
+        };
+      });
+    } catch (error) {
+      if (seq !== alertRenderSeq) return;
+      pane.innerHTML = `<div class="card"><h3>🔔 库存预警</h3><div class="note warn">${W.esc(error.message || '读取预警数据失败')}</div><div class="frow" style="margin-top:10px"><button type="button" class="btn pri sm" id="alertRetry">重试</button></div></div>`;
+      $('#alertRetry').onclick = renderAlerts;
+    }
+  }
+
+  function alertScopeRowsHtml(data) {
+    const tree = Array.isArray(data.departmentTree) ? data.departmentTree : [];
+    const seen = new Set();
+    const rows = [];
+    const add = (name, child) => {
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      const selected = data.config.assignments && data.config.assignments[name] || [];
+      const options = (data.members || []).map(member => `<option value="${W.esc(member.id)}" ${selected.includes(member.id) ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role || '成员')}${member.wecomBound ? '' : ' · 未绑定企微'}）</option>`).join('');
+      rows.push(`<label class="alert-scope-row ${child ? 'child' : 'parent'}"><span>${W.esc(name)}${child ? ' · 二级' : ''}</span><select multiple size="3" data-alert-scope="${W.esc(name)}">${options}</select></label>`);
+    };
+    tree.forEach(node => { add(node.name, false); (node.children || []).forEach(child => add(child, true)); });
+    add('未分配部门', false);
+    if (data.config.assignments) Object.keys(data.config.assignments).forEach(scope => add(scope, false));
+    return rows.join('');
+  }
+
+  async function renderAlertNotificationSettings(root) {
+    const box = root && root.querySelector('#alertNotifySettings');
+    if (!box) return;
+    box.innerHTML = '<h3>🔔 库存预警企业微信通知</h3><p class="muted">正在读取预警配置…</p>';
+    try {
+      const data = await W.alertConfigGet();
+      const config = data.config || {};
+      const memberOptions = (selected) => (data.members || []).map(member => `<option value="${W.esc(member.id)}" ${selected.includes(member.id) ? 'selected' : ''}>${W.esc(member.name)}（${W.esc(member.role || '成员')}${member.wecomBound ? '' : ' · 未绑定企微'}）</option>`).join('');
+      const modeOptions = [
+        ['assigned_and_admins', '管理员全量 + 部门/区域负责人'],
+        ['admins_only', '仅管理员全量接收'],
+        ['assigned_only', '仅部门/区域负责人'],
+        ['custom', '自定义接收人（全量）']
+      ].map(([value, label]) => `<option value="${value}" ${config.recipientMode === value ? 'selected' : ''}>${label}</option>`).join('');
+      const weekdayOptions = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((label, index) => `<option value="${index + 1}" ${Number(config.weekday) === index + 1 ? 'selected' : ''}>${label}</option>`).join('');
+      const intervalOptions = [[1, '每周'], [2, '每两周（默认）'], [4, '每四周']].map(([value, label]) => `<option value="${value}" ${Number(config.intervalWeeks) === value ? 'selected' : ''}>${label}</option>`).join('');
+      const runs = (data.runs || []).slice(0, 6).map(run => `<tr><td>${W.esc(alertTimestamp(run.at))}</td><td>${W.esc(run.status || '—')}</td><td>${W.esc(`${run.periodStart || ''} 至 ${run.periodEnd || ''}`)}</td><td>${W.esc(String(run.sent || 0))}/${W.esc(String(run.summary?.total || 0))}</td><td>${W.esc((run.errors || []).join('；') || '—')}</td></tr>`).join('');
+      const wecomNote = data.wecom && data.wecom.configured
+        ? '<span class="tag green">企业微信应用已配置</span>'
+        : '<span class="tag yellow">企业微信应用未配置</span> <span class="muted">需在部署环境设置 WZ_WECOM_CORP_ID / WZ_WECOM_AGENT_ID / WZ_WECOM_CORP_SECRET</span>';
+      box.innerHTML = `<h3>🔔 库存预警企业微信通知 <span class="sp">${wecomNote}</span></h3>
+        <p class="muted">默认每两周周一 09:00 汇总上一个完整 14 天周期的超领与积压，不逐条实时打扰。同物料同周期不重复推送；负责人处理后须在下一周期再次命中，才会纳入下一轮汇总。</p>
+        <div class="alert-settings-grid">
+          <label><span>是否启用自动推送</span><input type="checkbox" id="alertNotifyEnabled" ${config.enabled ? 'checked' : ''}></label>
+          <label><span>推送频率</span><select id="alertNotifyInterval">${intervalOptions}</select></label>
+          <label><span>推送星期</span><select id="alertNotifyWeekday">${weekdayOptions}</select></label>
+          <label><span>推送时间</span><input type="time" id="alertNotifyTime" value="${W.esc(config.time || '09:00')}"></label>
+          <label><span>积压阈值（%）</span><input type="number" id="alertNotifyPct" min="0" max="100" step="1" value="${W.esc(config.warnPct == null ? 15 : config.warnPct)}"></label>
+          <label><span>接收人范围</span><select id="alertNotifyMode">${modeOptions}</select></label>
+        </div>
+        <div class="alert-settings-selects">
+          <label><span>管理员接收人（全量预警）</span><select id="alertNotifyAdmins" multiple size="4">${memberOptions(config.adminMemberIds || [])}</select></label>
+          <label><span>自定义接收人（范围=自定义时使用）</span><select id="alertNotifyCustom" multiple size="4">${memberOptions(config.customMemberIds || [])}</select></label>
+        </div>
+        <details class="alert-scope-details" open>
+          <summary>部门 / 二级部门负责人（多选，负责人只接收本部门 / 本区域预警）</summary>
+          <div class="alert-scope-grid">${alertScopeRowsHtml(data)}</div>
+        </details>
+        <div class="frow alert-settings-actions">
+          <button type="button" class="btn pri" id="alertNotifySave">保存预警配置</button>
+          <button type="button" class="btn" id="alertNotifyPreview">预览本轮汇总</button>
+          <button type="button" class="btn" id="alertNotifyPush" ${data.wecom && data.wecom.configured ? '' : 'disabled'}>立即推送</button>
+          <span class="muted">下次自动推送：${W.esc(data.schedule && data.schedule.nextDueAt ? alertTimestamp(data.schedule.nextDueAt) : '—')}</span>
+        </div>
+        <div class="alert-run-history"><h4>最近推送记录</h4><div class="twrap"><table><thead><tr><th>时间</th><th>状态</th><th>统计周期</th><th>发送/预警</th><th>错误</th></tr></thead><tbody>${runs || '<tr><td colspan="5" class="empty">暂无推送记录</td></tr>'}</tbody></table></div></div>`;
+      const collect = () => {
+        const assignments = {};
+        box.querySelectorAll('[data-alert-scope]').forEach(select => {
+          const ids = [...select.selectedOptions].map(option => option.value).filter(Boolean);
+          if (ids.length) assignments[select.dataset.alertScope] = ids;
+        });
+        return {
+          enabled: $('#alertNotifyEnabled').checked,
+          intervalWeeks: Number($('#alertNotifyInterval').value),
+          weekday: Number($('#alertNotifyWeekday').value),
+          time: $('#alertNotifyTime').value,
+          warnPct: Number($('#alertNotifyPct').value),
+          recipientMode: $('#alertNotifyMode').value,
+          adminMemberIds: [...$('#alertNotifyAdmins').selectedOptions].map(option => option.value),
+          customMemberIds: [...$('#alertNotifyCustom').selectedOptions].map(option => option.value),
+          assignments
+        };
+      };
+      $('#alertNotifySave').onclick = async () => {
+        try {
+          await W.alertConfigSave(collect());
+          W.toast('预警推送配置已保存');
+          await renderAlertNotificationSettings(root);
+        } catch (error) { W.toast('保存失败：' + error.message); }
+      };
+      const showRun = result => {
+        const summary = result.summary || {};
+        const recipients = result.recipients || result.sent || [];
+        const body = recipients.length
+          ? recipients.map(item => `<tr><td>${W.esc(item.name || item.memberId || '—')}</td><td>${W.esc(item.wecomId || '—')}</td><td class="num-cell">${item.alertCount == null ? '—' : item.alertCount}</td><td class="num-cell">${item.pendingCount == null ? '—' : item.pendingCount}</td></tr>`).join('')
+          : '<tr><td colspan="4" class="empty">当前周期没有需要发送的新预警</td></tr>';
+        const feedback = result.error ? `<div class="note err">${W.esc(result.error)}</div>` : '';
+        const failed = (result.failed || []).map(item => `<div class="note err">${W.esc(item.name || item.memberId)}：${W.esc(item.error)}</div>`).join('');
+        openModal(modalShell(`📨 ${result.dryRun ? '预警汇总预览' : '预警推送结果'}`, `
+          ${feedback}${failed}
+          <p>统计周期：<b>${W.esc(result.period?.start || '—')} 至 ${W.esc(result.period?.end || '—')}</b></p>
+          <p>预警 ${W.esc(String(summary.total || 0))} 条 · 待处理 ${W.esc(String(summary.pending || 0))} 条 · 超领 ${W.esc(String(summary.consumption || 0))} 条 · 积压 ${W.esc(String(summary.backlog || 0))} 条</p>
+          <div class="twrap" style="max-height:420px"><table><thead><tr><th>接收人</th><th>企业微信 UserID</th><th class="num-cell">预警数</th><th class="num-cell">待处理</th></tr></thead><tbody>${body}</tbody></table></div>
+        `, '<button class="btn pri" onclick="closeModal()">关闭</button>'), '900px');
+      };
+      $('#alertNotifyPreview').onclick = async () => {
+        try {
+          const result = await W.alertRun({ dryRun: true });
+          showRun(result);
+        } catch (error) { W.toast('预览失败：' + error.message); }
+      };
+      $('#alertNotifyPush').onclick = async () => {
+        if (!confirm('确认立即向当前配置的接收人推送本轮预警汇总？')) return;
+        try {
+          const result = await W.alertRun({ dryRun: false });
+          W.toast(result.ok ? '预警汇总已推送' : '推送完成，但存在失败项');
+          showRun(result);
+          await renderAlertNotificationSettings(root);
+        } catch (error) { W.toast('推送失败：' + error.message); }
+      };
+    } catch (error) {
+      box.innerHTML = `<h3>🔔 库存预警企业微信通知</h3><div class="note warn">${W.esc(error.message || '读取预警配置失败')}</div>`;
+    }
+  }
+
   /* ================= 设置 · 成员 · 导入导出 ================= */
   function renderSettings() {
     const pane = $('#pane-settings');
@@ -5850,6 +6186,7 @@
         <span class="muted"> 保存后所有下拉与仪表盘区域卡片同步更新；历史记录保留原区域名，删除的项不再出现在新单据中。</span>
         ` : `<p class="muted">部门：${W.esc(W.DEPTS.join('、'))}</p><p class="muted">区域：${W.esc(W.REGIONS.map(r => W.REGION_LABEL[r] || r).join('、'))}（清单由管理员在设置页维护）</p>`}
       </div>
+      ${canManageMembers ? '<div class="card" id="alertNotifySettings"><h3>🔔 库存预警企业微信通知</h3><div class="muted">正在加载配置…</div></div>' : ''}
       <div class="card"><h3>📁 共享文件同步（推荐 · 免防火墙） <span class="sp muted">免服务器 · 免端口 · 免放行：用共享文件在电脑之间交换数据</span></h3>
         <p class="muted" style="margin-bottom:8px"><b>为什么不会被防火墙拦</b>：本模式不监听任何端口、不建立任何网络连接——「导出」就是浏览器把数据存成一个文件，「合并导入」就是读入文件做字段级合并，防火墙完全不参与，任何电脑、任何网络策略下都可用。<b>协作节奏</b>：每人把共享包放进共享盘 / 企业微信群 / 邮件 → 大家各自选「共享文件夹」或「共享包文件」→ 点「③ 合并导入」。合并是<b>字段级自动合并</b>：只补不覆盖，同一字段以较新改动为准，删除同步为墓碑不会复活；<b>重复导入同一个包会自动跳过</b>，不会误算。</p>
         <div class="frow">
@@ -5945,6 +6282,7 @@
       W.toast('部门与区域清单已保存');
       renderSettings(); W.renderAll();
     });
+    if (canManageMembers) renderAlertNotificationSettings(pane);
     $('#btnTemplate').onclick = downloadTemplate;
     $('#btnImpPreview').onclick = importPreview;
     // 缓存已选文件：同步刷新重渲染后文件选择框会被重建，避免已选文件丢失
@@ -6033,7 +6371,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.57服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.58服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -6179,7 +6517,7 @@
     if (!W.canManageMembers()) { W.toast('成员名单仅系统管理员可维护'); return; }
     if (id) W.markEdit('members', id);
     const x = id ? W.get('members', id) : {
-      name: '', username: '', role: '区域领用人', region: '', dept: '', enabled: true,
+      name: '', username: '', wecomUserId: '', role: '区域领用人', region: '', dept: '', enabled: true,
       supervisorId: '', approvalMode: '', reviewerId: '', approverId: ''
     };
     const selectedRegions = W.memberRegions(x);
@@ -6206,6 +6544,7 @@
       <div class="frow">
         <label>姓名 *<input id="fName" value="${W.esc(x.name)}"></label>
         <label>品集账号<input id="fUsername" value="${W.esc(x.username || '')}" placeholder="用于匹配品集登录账号"></label>
+        <label>企业微信 UserID<input id="fWecomUserId" value="${W.esc(x.wecomUserId || '')}" placeholder="选填，默认使用品集账号"></label>
         <label>部门<select id="fDept"><option value="">— 未选择 —</option>${W.DEPTS.map(d0 => `<option ${x.dept === d0 ? 'selected' : ''}>${W.esc(d0)}</option>`).join('')}</select></label>
         <label>角色<select id="fRole">${W.ROLES.map(r => `<option ${x.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
         <label class="member-region-select">区域（可多选）<select id="fRegions" multiple size="5">${W.REGIONS.map(r => `<option value="${r}" ${selectedRegions.includes(r) ? 'selected' : ''}>${W.REGION_LABEL[r]}</option>`).join('')}</select></label>
@@ -6254,7 +6593,7 @@
       if ((approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_REVIEW_ONLY) && !reviewerId) { W.toast('请选择指定审核人'); return; }
       if ((approvalMode === W.APPROVAL_MODE_TWO_STEP || approvalMode === W.APPROVAL_MODE_DIRECT_APPROVE) && !approverId) { W.toast('请选择指定核准人'); return; }
       W.upsert('members', {
-        id, name, username: $('#fUsername').value.trim().toLowerCase(), role, region, regions,
+        id, name, username: $('#fUsername').value.trim().toLowerCase(), wecomUserId: $('#fWecomUserId').value.trim(), role, region, regions,
         dept: $('#fDept').value, supervisorId, enabled: $('#fEnabled').value === 'true',
         approvalMode, reviewerId, approverId
       }, `成员：${name}（${role}）`);
@@ -6415,10 +6754,10 @@
     if (target === 'purchases') return [OA_HEADERS];
     if (target === 'arrivals') return [['存货编码', '存货名称', '实际到货数量', '到货日期'], ['CL-000025', '无尘布', 50, W.today()]];
     if (target === 'members') return [
-      ['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'],
-      ['领用人甲', 'area.lead', '区域领用人', 'MP IPQC', '品质部', '', '审核员甲', '核准员甲', '两级审批', '启用'],
-      ['领用人乙', 'area.member', '隶属区域领用人', 'MP IPQC', '品质部', '领用人甲', '', '', '', '启用'],
-      ['直接核准人员', 'direct.user', '区域领用人', 'OQC', '品质部', '', '', '核准员甲', '直接核准', '启用']
+      ['姓名', '品集账号', '企业微信 UserID', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'],
+      ['领用人甲', 'area.lead', '', '区域领用人', 'MP IPQC', '品质部', '', '审核员甲', '核准员甲', '两级审批', '启用'],
+      ['领用人乙', 'area.member', '', '隶属区域领用人', 'MP IPQC', '品质部', '领用人甲', '', '', '', '启用'],
+      ['直接核准人员', 'direct.user', '', '区域领用人', 'OQC', '品质部', '', '', '核准员甲', '直接核准', '启用']
     ];
     return [['存货编码', '存货名称', '分发区域', '隶属区域负责人', '分发数量', '分发时间'], ['CL-000025', '无尘布', 'MP IPQC', '张三', 10, W.nowStr()]];
   }
@@ -6484,7 +6823,7 @@
       purchases: { code: '存货编码', materialName: '存货名称*', spec: '规格型号', unit: '单位', category: '物品分类', requestSource: '请购来源', qty: '请购数量*', date: '申请时间*', purpose: '申请原因/用途', dest: '地点/使用去向', dept: '申请部门' },
       arrivals: { code: '存货编码', materialName: '存货名称*', arrQty: '实际到货数量*', arrDate: '到货日期*' },
       dispatches: { code: '存货编码', materialName: '存货名称*', region: '分发区域*', subordinateLeaderName: '隶属区域负责人', qty: '分发数量*', at: '分发时间' },
-      members: { name: '姓名*', username: '品集账号', role: '业务角色*', region: '所属区域', dept: '所属部门', supervisorName: '上级区域领用人', reviewerName: '指定审核人', approverName: '指定核准人', approvalMode: '审批模式', enabled: '启用状态' }
+      members: { name: '姓名*', username: '品集账号', wecomUserId: '企业微信 UserID', role: '业务角色*', region: '所属区域', dept: '所属部门', supervisorName: '上级区域领用人', reviewerName: '指定审核人', approverName: '指定核准人', approvalMode: '审批模式', enabled: '启用状态' }
     }[target];
     const opts = h => `<option value="-1">— 未映射 —</option>` + headers.map((h2, i) => `<option value="${i}">${W.esc(h2 || '列' + (i + 1))}</option>`).join('');
     const grid = Object.entries(fieldNames).map(([f, label]) => `<span class="h">${label}</span><select data-field="${f}">${opts()}</select><span data-hit="${f}" class="muted">${mapping[f] != null ? '✓ ' + W.esc(headers[mapping[f]]) : '未识别'}</span>`).join('');
@@ -6585,6 +6924,7 @@
         lineNo: index + 2,
         name,
         username: gv(row, 'username').toLowerCase(),
+        wecomUserId: gv(row, 'wecomUserId'),
         role,
         roleRaw: gv(row, 'role'),
         regionRaw: gv(row, 'region'),
@@ -6619,6 +6959,7 @@
           id: existing ? existing.id : undefined,
           name: item.name,
           username: item.username,
+          wecomUserId: item.wecomUserId || (existing && existing.wecomUserId) || '',
           role: item.role,
           region: item.region,
           regions: item.regions,
@@ -6650,6 +6991,7 @@
           id: existing ? existing.id : undefined,
           name: item.name,
           username: item.username,
+          wecomUserId: item.wecomUserId || (existing && existing.wecomUserId) || '',
           role: item.role,
           region: item.region,
           regions: item.regions,
@@ -6825,7 +7167,7 @@
     const matName = id => { const m = G('materials', id); return m ? m.name : ''; };
     const sheets = [
       { name: '物料档案', rows: [['存货编码', '存货名称', '规格型号', '单位', '物品分类', '安全库存', '描述/备注'], ...L('materials').map(m => [m.code, m.name, m.spec, m.unit, m.category, m.safe, m.note])] },
-      { name: '成员名单', rows: [['姓名', '品集账号', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.role, W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、'), member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
+      { name: '成员名单', rows: [['姓名', '品集账号', '企业微信 UserID', '业务角色', '所属区域', '所属部门', '上级区域领用人', '指定审核人', '指定核准人', '审批模式', '启用状态'], ...L('members').sort((a, b) => String(a.name).localeCompare(String(b.name))).map(member => { const supervisor = member.supervisorId ? G('members', member.supervisorId) : null; const reviewer = member.reviewerId ? G('members', member.reviewerId) : null; const approver = member.approverId ? G('members', member.approverId) : null; return [member.name, member.username || '', member.wecomUserId || '', member.role, W.memberRegions(member).map(region => W.REGION_LABEL[region] || region).join('、'), member.dept || '', supervisor ? supervisor.name : '', reviewer ? reviewer.name : '', approver ? approver.name : '', W.APPROVAL_MODE_LABELS[member.approvalMode] || '', member.enabled === false ? '停用' : '启用']; })] },
       { name: '申领台账', rows: [['申领日期', '存货编码', '存货名称', '规格型号', '请购来源', '申领数量', '已到货', '状态', '用途说明', '使用去向', '申请部门', '申请人', '指定审核人', '指定核准人', '审批模式', '实际审核人', '实际核准人'], ...L('purchases').sort((a, b) => String(a.date).localeCompare(String(b.date))).map(p => { const mt = G('materials', p.mid); return [p.date, mt ? mt.code : '', matName(p.mid), mt ? mt.spec : '', W.purchaseRequestSource(p), p.qty, W.fmtQty(W.arrivalsOf(p.id).reduce((s, a) => s + W.num(a.arrQty), 0)), W.purchaseStatus(p), p.purpose, p.dest, p.dept || '', p.by, p.reviewerName || '', p.approverName || '', W.APPROVAL_MODE_LABELS[p.approvalMode] || '', p.reviewedBy || '', p.approvedBy || '']; })] },
       { name: '到货签收', rows: [['到货日期', '存货编码', '存货名称', '到货数量', '签收状态', '实收数量', '签收人', '签收时间'], ...L('arrivals').sort((a, b) => String(a.arrDate).localeCompare(String(b.arrDate))).map(a => { const rc = W.receiptOf(a.id); const mt = G('materials', a.mid); return [a.arrDate, mt ? mt.code : '', matName(a.mid), a.arrQty, rc ? '已签收' : '待签收', rc ? rc.recvQty : '', rc ? rc.recvBy : '', rc ? rc.recvAt : '']; })] },
       { name: '分发领用', rows: [['分发时间', '层级', '存货编码', '存货名称', '上级部门', '分发区域', '隶属区域负责人', '分发数量', '分发人', '确认状态', '领用人', '电子签名时间', '上级分发'], ...L('dispatches').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(d => { const s = W.signoffOf(d.id); const mt = G('materials', d.mid); const parent = d.parentDispatchId ? G('dispatches', d.parentDispatchId) : null; return [d.at, dispatchLevelText(W.dispatchLevel(d)), mt ? mt.code : '', matName(d.mid), dispatchParentLabel(d), dispatchRegionLabel(d), d.subordinateLeaderName || d.dept || '', d.qty, d.byWho, s ? '已确认' : '待领用确认', s ? s.signer : '', s ? s.sigAt : '', parent ? `${parent.claimantName || parent.id} / ${parent.id}` : '']; })] },
@@ -6892,7 +7234,12 @@
   $('#syncPill').onclick = () => { switchTab('settings'); };
   $('#modalMask').addEventListener('click', e => { if (e.target === $('#modalMask')) closeModal(); });
 
-  try { const h = (location.hash || '').match(/#tab=(\w+)/); if (h) curTab = h[1]; } catch (e) { }
+  try {
+    const h = (location.hash || '').match(/#tab=(\w+)/);
+    const queryTab = new URLSearchParams(location.search).get('tab') || '';
+    if (h) curTab = h[1];
+    else if (queryTab) curTab = queryTab;
+  } catch (e) { }
   const initial = curTab;
   W.onRender(() => {
     try {
@@ -6900,6 +7247,7 @@
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
         case 'stockflow': renderStockFlowDashboard(); break;
+        case 'alerts': renderAlerts(); break;
         case 'inventory': renderInventoryDashboard(); break;
         case 'materials': renderMaterials(); break;
         case 'purchases': renderPurchases(); break;

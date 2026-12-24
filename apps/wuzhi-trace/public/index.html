@@ -3,7 +3,7 @@
 <head data-page-node-id="Caqymwd0HdewWSW47KzRka">
 <meta charset="utf-8" data-page-node-id="EKKpASNYcHcGEhUEE16JzI">
 <meta name="viewport" content="width=device-width, initial-scale=1" data-page-node-id="e46YPpplS3KhIlyf66Q9eD">
-<title>物资申领与消耗追溯 V1.2.57</title>
+<title>物资申领与消耗追溯 V1.2.58</title>
 <style>
 :root{
   --bg:#f4f6f9; --card:#fff; --line:#e3e8ef; --txt:#1f2937; --muted:#6b7280;
@@ -431,6 +431,48 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfdbfe;border-color:v
 .ov-summary-tile .v{display:block;font-size:20px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
 .ov-summary-tile .s{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 
+
+/* 库存预警中心与企业微信通知配置 */
+.alert-center-card{padding:14px 16px;border-top:4px solid #dc2626}
+.alert-center-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.alert-center-head h3{margin:0 0 3px}
+.alert-center-head .muted{margin:0}
+.alert-center-actions{display:flex;gap:7px;flex-wrap:wrap}
+.alert-center-meta{font-size:12px;color:var(--muted);margin-top:8px}
+.alert-kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.alert-filter-card{padding:10px 16px}
+.alert-table-card{padding:14px 16px}
+.alert-table-wrap{max-height:560px;border:1px solid var(--line);border-radius:10px}
+.alert-table{width:100%;min-width:1460px;font-size:12px;margin:0}
+.alert-table th{position:sticky;top:0;z-index:2;background:#f8fafc;white-space:nowrap}
+.alert-row{cursor:pointer;transition:background .15s ease}
+.alert-row:hover{background:#eff6ff}
+.alert-id-cell{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;white-space:nowrap;color:#475569}
+.alert-actions-cell{white-space:nowrap}
+.alert-table-count{margin:8px 0 0;text-align:right}
+.alert-settings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin:12px 0}
+.alert-settings-grid label,.alert-settings-selects label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.alert-settings-grid select,.alert-settings-grid input,.alert-settings-selects select{width:100%}
+.alert-settings-selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.alert-settings-selects select{min-height:88px}
+.alert-scope-details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#f8fafc;margin:10px 0}
+.alert-scope-details summary{cursor:pointer;font-size:13px;font-weight:700;color:#1e3a8a}
+.alert-scope-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin-top:10px}
+.alert-scope-row{display:grid;grid-template-columns:minmax(90px,130px) minmax(0,1fr);gap:8px;align-items:start;font-size:12px}
+.alert-scope-row.child{padding-left:14px}
+.alert-scope-row span{padding-top:4px;color:#334155}
+.alert-scope-row select{width:100%;min-height:62px}
+.alert-settings-actions{margin-top:12px}
+.alert-run-history{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.alert-run-history h4{margin:0 0 8px;font-size:13px;color:#1e3a8a}
+.alert-run-history .twrap{max-height:260px;border:1px solid var(--line);border-radius:8px}
+.alert-detail-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.alert-detail-actions{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.alert-detail-actions textarea{width:100%}
+.alert-detail-actions .frow{margin:0}
+.alert-detail-title{margin:12px 0 6px;font-size:13px;color:#1e3a8a}
+@media(max-width:1100px){.alert-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.alert-settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.alert-scope-grid{grid-template-columns:1fr}.alert-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.alert-settings-grid,.alert-settings-selects{grid-template-columns:1fr}.alert-scope-row{grid-template-columns:1fr}}
 @media(max-width:1100px){.ov-chart-grid{grid-template-columns:1fr}.ov-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inv-chart-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.ov-category-grid{grid-template-columns:1fr}}
 @media(max-width:520px){.ov-category-values{grid-template-columns:1fr}.ov-category-head{flex-direction:column}}
@@ -446,12 +488,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfdbfe;border-color:v
 </head>
 <body data-page-node-id="F0AFCZd06IDfFGhlcXJuLE">
 <header class="topbar" data-page-node-id="HdvxA4H9AcaJPIBRtDCNyz">
-  <h1 data-page-node-id="fAvoONDlLpWY014PaHc3m4">📦 物资申领与消耗追溯 V1.2.57</h1>
+  <h1 data-page-node-id="fAvoONDlLpWY014PaHc3m4">📦 物资申领与消耗追溯 V1.2.58</h1>
   <button class="pill" id="syncPill" title="共享连接状态，点开设置" data-page-node-id="Th9cEmiOIx44nfmp7X5cHk"><span class="dot" data-page-node-id="dPHYIE17STyZD2MBmWPBh9"></span><span id="syncTxt" data-page-node-id="B8kEFhjDGZZTRidETSLH2d">本地模式</span></button>
   <button class="me-chip" id="meChip" title="切换身份" data-page-node-id="wYBiqwfXRt4ZVadd4zwDQp">👤 <b id="meName" data-page-node-id="CSFCqhyCD86bxpstX9mFMJ">未设置身份</b></button>
 </header>
 <nav class="tabs" id="tabs" data-page-node-id="JuZiOfNNRDMFt979PAJiS5">
   <button data-tab="stockflow" class="act" data-page-node-id="sf-nav-tab">总仪表盘</button>
+  <button data-tab="alerts" data-page-node-id="alerts-nav-tab">库存预警</button>
   <button data-tab="inventory" data-page-node-id="inv-nav-tab">库存仪表盘</button>
   <button data-tab="materials" data-page-node-id="JQlccf9zI9Pgr4isZOkGtv">物料档案</button>
   <button data-tab="purchases" data-page-node-id="mFImYJjNiebfbRjWoKvUII">申领台账</button>
@@ -462,6 +505,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #bfdbfe;border-color:v
 </nav>
 <main id="main" data-page-node-id="TGgKSg08dj03fOoCddSpUb">
   <section class="tabpane act" id="pane-stockflow" data-page-node-id="sf-pane"></section>
+  <section class="tabpane" id="pane-alerts" data-page-node-id="alerts-pane"></section>
   <section class="tabpane" id="pane-inventory" data-page-node-id="inv-pane"></section>
   <section class="tabpane" id="pane-materials" data-page-node-id="kGNFuAi1Uo8mo7GUFssyy7"></section>
   <section class="tabpane" id="pane-purchases" data-page-node-id="9yo2F1EV1faW1n9r0gTpLH"></section>

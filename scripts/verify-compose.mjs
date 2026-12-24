@@ -68,6 +68,26 @@ assert(
   "Material trace member maintenance must be bound to the named system administrator.",
 );
 assert(
+  production.services["wuzhi-trace"].environment.WZ_ALERT_SCHEDULER === "1",
+  "Material trace alert scheduler must be enabled in production.",
+);
+assert(
+  typeof production.services["wuzhi-trace"].environment.WZ_PUBLIC_BASE_URL ===
+    "string",
+  "Material trace alert links must have a configurable public base URL.",
+);
+for (const key of [
+  "WZ_WECOM_CORP_ID",
+  "WZ_WECOM_AGENT_ID",
+  "WZ_WECOM_CORP_SECRET",
+]) {
+  assert(
+    key in production.services["wuzhi-trace"].environment,
+    `Material trace WeCom configuration must expose ${key}.`,
+  );
+}
+
+assert(
   production.services["wuzhi-trace"].volumes?.some(
     (volume) => volume.target === "/app/data" && volume.type === "volume",
   ),

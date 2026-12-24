@@ -74,6 +74,12 @@ services:
       QNEXUS_SSO: "1"
       SHARE_DATA_DIR: /app/data/wuzhi-trace
       WZ_SYSTEM_ADMIN_NAMES: "武欣雨,熊光芬"
+      WZ_WECOM_CORP_ID: "${WZ_WECOM_CORP_ID:-}"
+      WZ_WECOM_AGENT_ID: "${WZ_WECOM_AGENT_ID:-}"
+      WZ_WECOM_CORP_SECRET: "${WZ_WECOM_CORP_SECRET:-}"
+      WZ_WECOM_API_BASE: "${WZ_WECOM_API_BASE:-https://qyapi.weixin.qq.com}"
+      WZ_PUBLIC_BASE_URL: "${WZ_PUBLIC_BASE_URL:-http://quality-server.local:8080}"
+      WZ_ALERT_SCHEDULER: "${WZ_ALERT_SCHEDULER:-1}"
       TZ: Asia/Shanghai
     expose: ["8082"]
     volumes:
