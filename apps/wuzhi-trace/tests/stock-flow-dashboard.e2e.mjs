@@ -226,14 +226,38 @@ try {
   assert.equal(await glovesGroup.locator('.sf-material-closing-label').textContent(), '6');
   assert.equal(await glovesGroup.locator('.sf-material-consumption-label').textContent(), '5');
   assert.equal(await maskGroup.locator('.sf-material-purchase-label').textContent(), '10');
-  assert.equal(await maskGroup.locator('.sf-material-closing-label').count(), 0);
+  assert.equal(await maskGroup.locator('.sf-material-closing-label').textContent(), '0');
+  assert.match(await maskGroup.locator('.sf-material-closing-label').getAttribute('class'), /sf-material-outside-label/);
+  assert.equal(await maskGroup.locator('.sf-material-closing-label').getAttribute('style'), null);
   assert.equal(await maskGroup.locator('.sf-material-consumption-label').textContent(), '8');
   assert.equal(await glovesGroup.locator('.mgmt-bar-label').count(), 3);
-  assert.equal(await maskGroup.locator('.mgmt-bar-label').count(), 2);
+  assert.equal(await maskGroup.locator('.mgmt-bar-label').count(), 3);
   assert.equal(await glovesGroup.locator('.sf-material-values').count(), 0);
-  assert.match(await glovesGroup.locator('.sf-material-purchase-label').getAttribute('style'), /fill:#2563eb/);
-  assert.match(await glovesGroup.locator('.sf-material-closing-label').getAttribute('style'), /fill:#16a34a/);
+  const materialPurchaseStyle = await glovesGroup.locator('.sf-material-purchase-label').getAttribute('style');
+  const materialClosingStyle = await glovesGroup.locator('.sf-material-closing-label').getAttribute('style');
+  assert.match(materialPurchaseStyle, /fill:#fff/);
+  assert.doesNotMatch(materialPurchaseStyle, /stroke|paint-order/);
+  assert.match(materialClosingStyle, /fill:#fff/);
+  assert.doesNotMatch(materialClosingStyle, /stroke|paint-order/);
   assert.match(await glovesGroup.locator('.sf-material-consumption-label').getAttribute('style'), /fill:#f59e0b/);
+  const compactLabels = await page.evaluate(() => {
+    const html = window.WZ.testHooks.sfMaterialChart([{
+      key: 'm-tiny', materialName: '小值物料', materialCode: 'TINY', purchase: 1, closing: 0,
+      consumption: 0, opening: 0, receipts: 0, claim: 0, consumptionWarningCount: 0, backlogWarningCount: 0
+    }], '');
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    return {
+      purchase: [...host.querySelectorAll('.sf-material-purchase-label')].map(node => node.textContent.trim()),
+      closing: [...host.querySelectorAll('.sf-material-closing-label')].map(node => node.textContent.trim()),
+      consumption: [...host.querySelectorAll('.sf-material-consumption-label')].map(node => node.textContent.trim()),
+      styles: [...host.querySelectorAll('.sf-material-purchase-label, .sf-material-closing-label')].map(node => node.getAttribute('style') || '')
+    };
+  });
+  assert.deepEqual(compactLabels.purchase, ['1']);
+  assert.deepEqual(compactLabels.closing, ['0']);
+  assert.deepEqual(compactLabels.consumption, ['0']);
+  assert.ok(compactLabels.styles.every(style => !/stroke|paint-order/.test(style)));
   const glovesTip = await glovesGroup.locator('.sf-stack-purchase').getAttribute('data-mgmt-tip');
   assert.match(glovesTip, /上月结余 10/);
   assert.match(glovesTip, /本月请购 20/);
