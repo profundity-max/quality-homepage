@@ -52,6 +52,43 @@ test("application center opens BOF guidance and protected tool", async ({
   await expect(page.getByText("文件只在本机浏览器处理")).toBeVisible();
 });
 
+test("application center cards keep uniform dimensions and concise material-trace summary", async ({
+  page,
+}) => {
+  await loginAsMember(page);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/apps");
+
+    const boxes = await page
+      .locator('[aria-label="应用列表"] a')
+      .evaluateAll((cards) =>
+        cards.map((card) => {
+          const rect = card.getBoundingClientRect();
+          return { width: rect.width, height: rect.height };
+        }),
+      );
+    expect(boxes).toHaveLength(6);
+    const widths = boxes.map((box) => box.width);
+    const heights = boxes.map((box) => box.height);
+    expect(
+      Math.max(...widths) - Math.min(...widths),
+      `${width}px width`,
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.max(...heights) - Math.min(...heights),
+      `${width}px height`,
+    ).toBeLessThanOrEqual(1);
+  }
+
+  const materialTraceCard = page.getByRole("link", {
+    name: /物资申领与消耗追溯/,
+  });
+  await expect(materialTraceCard).toContainText(
+    "覆盖 OA/行政申领、审批、到货签收、分发领用与台账导出。提供总仪表盘和库存预警。",
+  );
+});
+
 test("BOF sample workbook runs end to end in the hosted application", async ({
   page,
 }) => {
