@@ -47,7 +47,7 @@ const applications: readonly PortalApplication[] = [
     summary:
       "覆盖 OA/行政申领、审批、到货签收、分发领用与台账导出。提供总仪表盘和库存预警。",
     category: "物资管理",
-    version: "V1.2.59",
+    version: "V1.2.60",
     owner: "品质部",
     status: "available",
     href: "/apps/wuzhi-trace",

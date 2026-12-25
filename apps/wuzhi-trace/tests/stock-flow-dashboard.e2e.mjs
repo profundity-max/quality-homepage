@@ -220,6 +220,8 @@ try {
   await qcGroup.locator('.sf-stack-purchase').click();
   await page.waitForFunction(() => document.querySelector('#sf-stage-material svg[data-sf-chart="material"]'));
   assert.equal(await page.locator('#sf-stage-material .sf-material-table').count(), 0);
+  const materialConsumptions = await page.locator('#sf-stage-material .sf-material-group').evaluateAll(nodes => nodes.map(node => Number(node.getAttribute('data-sf-consumption'))));
+  assert.deepEqual(materialConsumptions, [...materialConsumptions].sort((left, right) => right - left), '物料明细应按消耗从多到少排序');
   const glovesGroup = page.locator('[data-sf-material-click="m-gloves::QC"]');
   const maskGroup = page.locator('[data-sf-material-click="m-mask::QC"]');
   assert.equal(await glovesGroup.count(), 1);
