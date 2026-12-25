@@ -177,7 +177,7 @@ try {
   assert.ok(monthConsumptionBox.x > monthPurchaseBox.x + 5, '当月消耗应为相邻独立柱');
 
   const qcGroup = page.locator('[data-sf-dept-click="QC"]');
-  const labGroup = page.locator('[data-sf-dept-click="实验室"]');
+  const labGroup = page.locator('[data-sf-dept-click="Rel Lab"]');
   const pqeGroup = page.locator('[data-sf-dept-click="PQE"]');
   assert.equal(Number(await qcGroup.getAttribute('data-sf-opening')), 10);
   assert.equal(Number(await qcGroup.getAttribute('data-sf-purchase')), 30);
@@ -222,6 +222,40 @@ try {
   assert.equal(await page.locator('#sf-stage-material .sf-material-table').count(), 0);
   const materialConsumptions = await page.locator('#sf-stage-material .sf-material-group').evaluateAll(nodes => nodes.map(node => Number(node.getAttribute('data-sf-consumption'))));
   assert.deepEqual(materialConsumptions, [...materialConsumptions].sort((left, right) => right - left), '物料明细应按消耗从多到少排序');
+  const hierarchyRollup = await page.evaluate(() => {
+    const base = { month: '2026-12', opening: 0, receipts: 0, claim: 0, purchaseCount: 1, receiptCount: 0, consumptionCount: 0, claimCount: 0, consumptionWarning: false, backlogWarning: false, consumptionWarningCount: 0, backlogWarningCount: 0, reasons: [], purchaseRecords: [], receiptRecords: [], dispatchRecords: [], claimRecords: [] };
+    const flow = {
+      warnings: [
+        { month: '2026-12', dept: 'OQC', kind: 'consumption' },
+        { month: '2026-12', dept: 'OQC', kind: 'backlog' },
+        { month: '2026-12', dept: 'QC', kind: 'backlog' }
+      ],
+      materialRows: [
+        { ...base, key: 'm-gloves::QC', dept: 'QC', materialId: 'm-gloves', materialCode: 'G001', materialName: '手套', materialSpec: 'L', unit: '盒', opening: 10, purchase: 20, receipts: 1, consumption: 5, closing: 6, claim: 5, consumptionCount: 1, claimCount: 1 },
+        { ...base, key: 'm-stamp::OQC', dept: 'OQC', materialId: 'm-stamp', materialCode: 'S001', materialName: '原子印油', materialSpec: '9873', unit: 'PCS', purchase: 6, closing: 6 }
+      ]
+    };
+    const departments = window.WZ.testHooks.sfDepartmentRows(flow, '2026-12', '2026-12');
+    const materials = window.WZ.testHooks.sfDeptMaterialRows(flow, '2026-12', '2026-12', 'QC');
+    const qcWarnings = window.WZ.testHooks.sfFilterWarningRows(flow.warnings, { dept: 'QC' });
+    const oqcWarnings = window.WZ.testHooks.sfFilterWarningRows(flow.warnings, { dept: 'OQC' });
+    return {
+      departments: departments.map(row => ({ dept: row.dept, purchase: row.purchase, consumption: row.consumption, warningCount: row.consumptionWarningCount + row.backlogWarningCount, children: row.children.map(child => ({ dept: child.dept, purchase: child.purchase, consumption: child.consumption })) })),
+      materials: materials.map(row => ({ key: row.key, materialId: row.materialId, consumption: row.consumption, childDepts: row.childDepts })),
+      qcWarningDepts: qcWarnings.map(item => item.dept),
+      oqcWarningDepts: oqcWarnings.map(item => item.dept),
+      hierarchyLabel: window.WZ.testHooks.sfDeptHierarchyLabel('OQC')
+    };
+  });
+  assert.deepEqual(hierarchyRollup.departments, [{
+    dept: 'QC', purchase: 26, consumption: 5, warningCount: 3,
+    children: [{ dept: 'QC', purchase: 20, consumption: 5 }, { dept: 'OQC', purchase: 6, consumption: 0 }]
+  }], '二级部门 OQC 数量必须归入一级部门 QC');
+  assert.deepEqual(hierarchyRollup.materials.map(row => row.key), ['m-gloves::QC', 'm-stamp::QC']);
+  assert.deepEqual(hierarchyRollup.materials.map(row => row.childDepts), [['QC'], ['OQC']]);
+  assert.deepEqual(hierarchyRollup.qcWarningDepts, ['OQC', 'OQC', 'QC']);
+  assert.deepEqual(hierarchyRollup.oqcWarningDepts, ['OQC', 'OQC']);
+  assert.equal(hierarchyRollup.hierarchyLabel, 'QC / OQC');
   const glovesGroup = page.locator('[data-sf-material-click="m-gloves::QC"]');
   const maskGroup = page.locator('[data-sf-material-click="m-mask::QC"]');
   assert.equal(await glovesGroup.count(), 1);
@@ -486,7 +520,7 @@ try {
   assert.match(await page.locator('.sf-stage-bar').textContent(), new RegExp(months.previous));
   assert.equal(Number(await page.locator('[data-sf-dept-click="QC"]').getAttribute('data-sf-closing')), 10);
   assert.equal(Number(await page.locator('[data-sf-dept-click="QC"]').getAttribute('data-sf-backlog-warn')), 1);
-  assert.equal(Number(await page.locator('[data-sf-dept-click="实验室"]').getAttribute('data-sf-closing')), 7);
+  assert.equal(Number(await page.locator('[data-sf-dept-click="Rel Lab"]').getAttribute('data-sf-closing')), 7);
   assert.equal(await page.locator('[data-sf-dept-click="PQE"]').count(), 0);
   await page.locator('[data-sf-back="month"]').click();
   await waitKpi('purchase', 47);
@@ -536,7 +570,9 @@ try {
   assert.equal(Number(currentMonthExport[2]), 42);
   assert.equal(Number(currentMonthExport[6]), 13);
   assert.equal(exported.depts.length, 4);
+  assert.deepEqual(exported.depts[0].slice(0, 3), ['期间', '一级部门', '二级部门构成']);
   assert.equal(exported.materials.length, 5);
+  assert.deepEqual(exported.materials[0].slice(0, 4), ['期间', '一级部门', '二级部门', '存货编码']);
   assert.ok(!exported.materials.some(row => row.includes('OA测试物料')));
   assert.deepEqual(exported.warnings[0].slice(0, 10), ['预警类型', '月份', '部门', '物品 ID', '物料名称', '库存', '领用', '库存/领用比', '超出比例', '触发规则']);
   assert.ok(exported.warnings.length >= 4);
