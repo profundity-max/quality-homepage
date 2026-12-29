@@ -86,7 +86,7 @@ try {
   await asAdmin();
   await page.goto(`${origin}/?tab=alerts`, { waitUntil: 'networkidle' });
   await page.waitForSelector('#pane-alerts.act .alert-table', { timeout: 15000 });
-  assert.equal(await page.locator('#tabs button').count(), 9);
+  assert.equal(await page.locator('#tabs button').count(), 10);
   assert.equal(await page.locator('#tabs [data-tab="alerts"]').textContent(), '库存预警');
   assert.equal(await page.locator('#pane-alerts .alert-row').count(), 2);
   assert.match(await page.locator('#pane-alerts').textContent(), /待处理/);

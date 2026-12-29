@@ -1,18 +1,25 @@
-/* 物资申领与消耗追溯 V1.2.61 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.62 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
   const $ = s => document.querySelector(s);
   const SF_WARN_CFG_VERSION = 2;
+  const OA_WARN_KEY = 'WZ_OA_STOCK_FLOW_CFG';
   let sfSavedWarnPct = 15;
+  let oaSavedWarnPct = 15;
   try {
     const sfCfg = JSON.parse(localStorage.getItem('WZ_STOCK_FLOW_CFG') || 'null');
     if (sfCfg && Number(sfCfg.version) === SF_WARN_CFG_VERSION && Number.isFinite(Number(sfCfg.warnPct))) {
       sfSavedWarnPct = Math.max(0, Math.min(100, Number(sfCfg.warnPct)));
     } else
       localStorage.setItem('WZ_STOCK_FLOW_CFG', JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: 15 }));
+    const oaCfg = JSON.parse(localStorage.getItem(OA_WARN_KEY) || 'null');
+    if (oaCfg && Number(oaCfg.version) === SF_WARN_CFG_VERSION && Number.isFinite(Number(oaCfg.warnPct))) {
+      oaSavedWarnPct = Math.max(0, Math.min(100, Number(oaCfg.warnPct)));
+    } else
+      localStorage.setItem(OA_WARN_KEY, JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: 15 }));
   } catch (e) { }
-  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', alertStatus: '', alertType: '', alertDept: '', alertPeriod: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
+  const FILTER = { dash: 'all', dashStart: '', dashEnd: '', dashDims: [], dashDepts: [], dashProject: '', dashStage: '', dashTrendStart: '', dashTrendEnd: '', dashSeriesHidden: [], mgmtStart: '', mgmtEnd: '', mgmtDepts: [], mgmtDetailMode: 'material', invDepts: [], invRegions: [], invPhase: '', sfStart: '', sfEnd: '', sfDepts: [], sfWarnPct: sfSavedWarnPct, sfDrillMonth: '', sfDrillDept: '', sfWarnType: '', sfWarnDept: '', oaDash: { start: '', end: '', depts: [], warnPct: oaSavedWarnPct, drillMonth: '', drillDept: '', warnType: '', warnDept: '' }, alertStatus: '', alertType: '', alertDept: '', alertPeriod: '', ovStart: '', ovEnd: '', ovType: '', ovDepts: [], buy: 'all', buyMat: '', buyUnit: '', buyTemplate: '', qry: 'all', qMat: '', qRegion: '', qDept: '', qStatus: '', qType: 'all' };
   let curTab = 'stockflow';
   let alertRenderSeq = 0;
   function importSheetEntries(sheets) {
@@ -102,7 +109,7 @@
   }
 
   /* ---------------- 页签切换 ---------------- */
-  const VISIBLE_TABS = ['stockflow', 'alerts', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
+  const VISIBLE_TABS = ['stockflow', 'oadashboard', 'alerts', 'inventory', 'materials', 'purchases', 'arrivals', 'dispatch', 'query', 'settings'];
   function switchTab(t) {
     const target = VISIBLE_TABS.includes(t) ? t : 'stockflow';
     curTab = target;
@@ -876,7 +883,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.61 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.62 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -2002,13 +2009,28 @@
     ], 'dot');
   }
 
-  function sfWarnPct() {
-    const value = Number(FILTER.sfWarnPct);
-    return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 15;
+  function sfDashboardState(source) {
+    if (source === 'oa') return FILTER.oaDash;
+    return {
+      get start() { return FILTER.sfStart; }, set start(value) { FILTER.sfStart = value; },
+      get end() { return FILTER.sfEnd; }, set end(value) { FILTER.sfEnd = value; },
+      get depts() { return FILTER.sfDepts; }, set depts(value) { FILTER.sfDepts = value; },
+      get warnPct() { return FILTER.sfWarnPct; }, set warnPct(value) { FILTER.sfWarnPct = value; },
+      get drillMonth() { return FILTER.sfDrillMonth; }, set drillMonth(value) { FILTER.sfDrillMonth = value; },
+      get drillDept() { return FILTER.sfDrillDept; }, set drillDept(value) { FILTER.sfDrillDept = value; },
+      get warnType() { return FILTER.sfWarnType; }, set warnType(value) { FILTER.sfWarnType = value; },
+      get warnDept() { return FILTER.sfWarnDept; }, set warnDept(value) { FILTER.sfWarnDept = value; }
+    };
   }
 
-  function sfIsAdminPurchase(purchase) {
-    return W.purchaseRequestSource(purchase) === '行政请购';
+  function sfWarnPct(value = FILTER.sfWarnPct) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 15;
+  }
+
+  function sfPurchaseMatchesSource(purchase, source = 'admin') {
+    const requestSource = W.purchaseRequestSource(purchase);
+    return source === 'oa' ? requestSource === 'OA请购' : requestSource === '行政请购';
   }
 
   function sfPurchaseDept(purchase) {
@@ -2082,13 +2104,13 @@
     return `<div class="sf-dept-tree">${groups}${extras}</div>`;
   }
 
-  function sfBuildBase() {
+  function sfBuildBase(source = 'admin') {
     const materials = new Map(W.list('materials').map(material => [material.id, material]));
     const purchases = W.list('purchases');
     const purchasesById = new Map(purchases.map(purchase => [purchase.id, purchase]));
     const arrivals = new Map(W.list('arrivals').map(arrival => [arrival.id, arrival]));
-    const adminPurchases = purchases.filter(purchase => purchase.mid && materials.has(purchase.mid) && sfIsAdminPurchase(purchase));
-    const adminIds = new Set(adminPurchases.map(purchase => purchase.id));
+    const sourcePurchases = purchases.filter(purchase => purchase.mid && materials.has(purchase.mid) && sfPurchaseMatchesSource(purchase, source));
+    const sourceIds = new Set(sourcePurchases.map(purchase => purchase.id));
     const groups = new Map();
     const ensure = (materialId, dept) => {
       const material = materials.get(materialId);
@@ -2113,7 +2135,7 @@
       }
       return groups.get(key);
     };
-    for (const purchase of adminPurchases) {
+    for (const purchase of sourcePurchases) {
       const group = ensure(purchase.mid, sfPurchaseDept(purchase));
       if (!group) continue;
       group.purchases.push({
@@ -2128,7 +2150,7 @@
     for (const receipt of W.list('receipts')) {
       const arrival = arrivals.get(receipt.aid);
       const purchase = arrival ? purchasesById.get(arrival.pid) : null;
-      if (!purchase || !adminIds.has(purchase.id)) continue;
+      if (!purchase || !sourceIds.has(purchase.id)) continue;
       const materialId = receipt.mid || (arrival && arrival.mid) || purchase.mid;
       if (!materialId || !materials.has(materialId)) continue;
       const group = ensure(materialId, sfPurchaseDept(purchase));
@@ -2147,7 +2169,7 @@
       if (dispatch.parentDispatchId) continue;
       const arrival = arrivals.get(dispatch.aid);
       const purchase = arrival ? purchasesById.get(arrival.pid) : null;
-      if (!purchase || !adminIds.has(purchase.id)) continue;
+      if (!purchase || !sourceIds.has(purchase.id)) continue;
       const materialId = dispatch.mid || (arrival && arrival.mid) || purchase.mid;
       if (!materialId || !materials.has(materialId)) continue;
       const group = ensure(materialId, sfPurchaseDept(purchase));
@@ -2167,7 +2189,7 @@
         signoffBy: signoff ? signoff.signer || '' : ''
       });
     }
-    return { groups: [...groups.values()], adminPurchases };
+    return { groups: [...groups.values()], sourcePurchases };
   }
 
   function sfNewBucket(month, dept) {
@@ -2645,7 +2667,7 @@
     return `<g class="sf-clickable" data-sf-warning-jump="1" data-sf-warn-kind="consumption" data-mgmt-tip="${W.esc(tip)}"><title>${W.esc(tip)}</title><circle class="sf-warning-dot" data-sf-warn-kind="consumption" cx="${centerX}" cy="31" r="4" fill="${SF_COLORS.danger}"/></g>`;
   }
 
-  function sfMonthChart(rows, selectedMonth, warnings) {
+  function sfMonthChart(rows, selectedMonth, warnings, itemLabel = '行政用品') {
     if (!rows.length || rows.every(row => !row.opening && !row.purchase && !row.receipts && !row.consumption && !row.claim && !row.closing)) {
       return mgmtChartEmpty('暂无数据');
     }
@@ -2684,12 +2706,13 @@
         <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - 18}" text-anchor="middle">${W.esc(sameYear ? `${Number(row.month.slice(5))}月` : row.month.slice(2))}</text>
       </g>`;
     }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="month" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="行政用品月度库存流转：本月请购在下、上月结余在上的堆叠柱，当月消耗相邻柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="month" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${W.esc(itemLabel)}月度库存流转：本月请购在下、上月结余在上的堆叠柱，当月消耗相邻柱">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
   function sfStackedCategoryChart(rows, options = {}) {
     const kind = options.kind || 'dept';
     const isMaterial = kind === 'material';
+    const itemLabel = options.itemLabel || '行政用品';
     const selectedKey = options.selectedKey || '';
     const emptyText = options.emptyText || '所选条件下暂无数据';
     const labels = options.labels || sfPeriodLabels(W.thisMonth(), W.thisMonth());
@@ -2774,15 +2797,15 @@
         <text class="mgmt-axis-label sf-clickable" x="${centerX}" y="${height - (isMaterial ? 22 : 18)}" text-anchor="middle"><title>${W.esc(label)}</title>${W.esc(chartLabel)}</text>
       </g>`;
     }).join('');
-    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="${kind}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${isMaterial ? `行政用品一级部门下物料${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱` : `行政用品一级部门${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱`}">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
+    return `<div class="mgmt-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="${kind}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="${isMaterial ? `${W.esc(itemLabel)}一级部门下物料${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱` : `${W.esc(itemLabel)}一级部门${labels.opening}、${labels.purchase}与${labels.consumption}堆叠柱`}">${grid}${bars}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
-  function sfDeptChart(rows, selectedDept, labels) {
-    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '暂无数据', labels });
+  function sfDeptChart(rows, selectedDept, labels, itemLabel = '行政用品') {
+    return sfStackedCategoryChart(rows, { kind: 'dept', selectedKey: selectedDept, emptyText: '暂无数据', labels, itemLabel });
   }
 
-  function sfMaterialChart(rows, selectedKey, labels) {
-    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据', labels });
+  function sfMaterialChart(rows, selectedKey, labels, itemLabel = '行政用品') {
+    return sfStackedCategoryChart(rows, { kind: 'material', selectedKey, emptyText: '暂无数据', labels, itemLabel });
   }
 
   function sfWarningTurnoverChart(flow, start, end, warnPct, warningRows, dept) {
@@ -2878,8 +2901,9 @@
     return `<div class="mgmt-chart-shell sf-warning-chart-shell"><div class="mgmt-chart-scroll"><svg class="mgmt-chart-svg" data-sf-chart="warning-turnover" data-sf-threshold="${threshold.toFixed(2)}" viewBox="0 0 ${width} ${height}" style="min-width:${width}px;height:${height}px" role="img" aria-label="库存周转与预警趋势：库存领用比折线、阈值线与超领积压预警点">${grid}${yAxisTitle}${thresholdLine}${segments.join('')}${marks}${xLabels}</svg></div><div class="mgmt-chart-tooltip"></div></div>`;
   }
 
-  function openStockFlowMonthModal(flow, filters, start, end) {
+  function openStockFlowMonthModal(flow, filters, start, end, options = {}) {
     const labels = sfPeriodLabels(start, end);
+    const itemLabel = options.itemLabel || '行政用品';
     const rows = flow.monthlyRows.filter(row => row.month >= start && row.month <= end);
     const body = rows.map(row => `<tr>
       <td><b>${W.esc(row.month)}</b></td>
@@ -2892,14 +2916,15 @@
       <td>${row.consumptionWarningCount ? `<span class="tag red">消耗 ${row.consumptionWarningCount}</span>` : '<span class="tag green">0</span>'} ${row.backlogWarningCount ? `<span class="tag yellow">积压 ${row.backlogWarningCount}</span>` : '<span class="tag green">0</span>'}</td>
     </tr>`).join('');
     openModal(modalShell(`📅 月度汇总明细 · ${W.esc(sfPeriodText(start, end))}`, `
-      <p class="muted">仅统计行政用品；${W.esc(labels.opening)}为 ${W.esc(dashPreviousMonths(start, 2)[0])} 月末结余。</p>
+      <p class="muted">仅统计${W.esc(itemLabel)}；${W.esc(labels.opening)}为 ${W.esc(dashPreviousMonths(start, 2)[0])} 月末结余。</p>
       <div class="twrap" style="max-height:520px"><table><thead><tr><th>月份</th><th>${W.esc(labels.opening)}</th><th>${W.esc(labels.purchase)}</th><th>${W.esc(labels.receipts)}</th><th>${W.esc(labels.consumption)}</th><th>${W.esc(labels.claim)}</th><th>${W.esc(labels.closing)}</th><th>预警</th></tr></thead><tbody>${body || '<tr><td colspan="8" class="empty">暂无月度汇总数据</td></tr>'}</tbody></table></div>
     `, `<button class="btn" onclick="closeModal()">关闭</button><button class="btn pri" id="sfMonthExport">导出明细</button>`), '1280px');
-    $('#sfMonthExport').onclick = () => exportStockFlow('month', flow, filters, start, end);
+    $('#sfMonthExport').onclick = () => exportStockFlow('month', flow, filters, start, end, options.exportOptions || {});
   }
 
-  function openStockFlowDeptModal(rows, start, end) {
+  function openStockFlowDeptModal(rows, start, end, options = {}) {
     const labels = sfPeriodLabels(start, end);
+    const itemLabel = options.itemLabel || '行政用品';
     const body = rows.map(row => `<tr>
       <td><b>${W.esc(row.dept)}</b></td>
       <td>${W.esc(sfDeptChildBreakdown(row))}</td>
@@ -2912,7 +2937,7 @@
       <td>${row.consumptionWarningCount ? `<span class="tag red">消耗 ${row.consumptionWarningCount}</span>` : ''} ${row.backlogWarningCount ? `<span class="tag yellow">积压 ${row.backlogWarningCount}</span>` : ''}</td>
     </tr>`).join('');
     openModal(modalShell(`🏢 一级部门汇总明细 · ${W.esc(sfPeriodText(start, end))}`, `
-      <p class="muted">仅统计行政用品；二级部门数量已归入一级部门，点击一级部门柱可查看其下全部物料明细。</p>
+      <p class="muted">仅统计${W.esc(itemLabel)}；二级部门数量已归入一级部门，点击一级部门柱可查看其下全部物料明细。</p>
       <div class="twrap" style="max-height:520px"><table><thead><tr><th>一级部门</th><th>二级部门构成</th><th>${W.esc(labels.opening)}</th><th>${W.esc(labels.purchase)}</th><th>${W.esc(labels.receipts)}</th><th>${W.esc(labels.consumption)}</th><th>${W.esc(labels.claim)}</th><th>${W.esc(labels.closing)}</th><th>预警</th></tr></thead><tbody>${body || '<tr><td colspan="9" class="empty">暂无部门汇总数据</td></tr>'}</tbody></table></div>
     `, '<button class="btn pri" onclick="closeModal()">关闭</button>'), '1280px');
   }
@@ -2936,7 +2961,8 @@
   }
 
   function openStockFlowWarnings(flow, filters, options = {}) {
-    const { start = filters.start || '', end = filters.end || '', kind = '', month = '', dept = '', materialId = '' } = options;
+    const { start = filters.start || '', end = filters.end || '', kind = '', month = '', dept = '', materialId = '', exportOptions = {} } = options;
+    const warnPct = sfWarnPct(options.warnPct == null ? FILTER.sfWarnPct : options.warnPct);
     const list = sfFilterWarningRows(flow.warnings, { start, end, kind, month, dept, materialId });
     const title = kind === 'consumption' ? '超领预警明细' : kind === 'backlog' ? '积压预警明细' : '预警明细';
     const scopeParts = [];
@@ -2958,21 +2984,22 @@
       <td class="sf-warning-reason">${W.esc(item.reason)}</td>
     </tr>`).join('');
     openModal(modalShell(`⚠ ${W.esc(title)} · ${W.esc(scopeText)}`, `
-      <p class="muted">预警规则：超领为「当月消耗 > 领用」；积压为「库存结余 > 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}」，本月无领用且有库存也计入积压。阈值：${sfWarnPct()}%。</p>
+      <p class="muted">预警规则：超领为「当月消耗 > 领用」；积压为「库存结余 > 领用 × ${(1 + warnPct / 100).toFixed(2)}」，本月无领用且有库存也计入积压。阈值：${warnPct}%。</p>
       <div class="twrap" style="max-height:540px"><table><thead><tr><th>预警类型</th><th>月份</th><th>部门</th><th>物品 ID</th><th>物料名称</th><th class="num-cell">库存</th><th class="num-cell">领用</th><th class="num-cell">库存/领用比</th><th class="num-cell">超出比例</th><th>触发规则</th></tr></thead><tbody>${body || '<tr><td colspan="10" class="empty">当前条件下暂无预警</td></tr>'}</tbody></table></div>
     `, `<button class="btn" onclick="closeModal()">关闭</button><button class="btn pri" id="sfWarningExport">导出预警明细</button>`), '1560px');
-    $('#sfWarningExport').onclick = () => exportStockFlow('warnings', flow, { ...filters, warnType: kind, warnDept: dept, warnMaterialId: materialId }, start || filters.start, end || filters.end);
+    $('#sfWarningExport').onclick = () => exportStockFlow('warnings', flow, { ...filters, warnType: kind, warnDept: dept, warnMaterialId: materialId }, start || filters.start, end || filters.end, { ...exportOptions, warnPct });
     $('#modalBox').querySelectorAll('[data-sf-warning-modal-row]').forEach(tr => {
       tr.onclick = () => {
         const item = list[Number(tr.dataset.sfWarningModalRow)];
-        if (item) openStockFlowWarningDetail(item, flow, filters);
+        if (item) openStockFlowWarningDetail(item, flow, filters, warnPct);
       };
     });
   }
 
-  function openStockFlowWarningDetail(item, flow, filters) {
+  function openStockFlowWarningDetail(item, flow, filters, warnPctArg) {
     const monthRow = flow.materialRows.find(row => row.month === item.month && row.dept === item.dept && row.materialId === item.materialId) || null;
-    const threshold = 1 + sfWarnPct() / 100;
+    const warnPct = sfWarnPct(warnPctArg == null ? FILTER.sfWarnPct : warnPctArg);
+    const threshold = 1 + warnPct / 100;
     const ratio = sfWarningRatioText(item);
     const excess = sfWarningExcessText(item);
     let basis = '';
@@ -2980,11 +3007,11 @@
       const diff = W.num(item.consumption) - W.num(item.claim);
       basis = `当月消耗 ${W.fmtQty(item.consumption)} > 领用 ${W.fmtQty(item.claim)}，差额 ${W.fmtQty(diff)}；满足超领规则「当月消耗 > 领用」，判定为超领。`;
     } else if (W.num(item.claim) === 0) {
-      basis = `本月无领用，库存结余 ${W.fmtQty(item.closing)} > 0；按库存积压规则计入预警（阈值 ${sfWarnPct()}%）。`;
+      basis = `本月无领用，库存结余 ${W.fmtQty(item.closing)} > 0；按库存积压规则计入预警（阈值 ${warnPct}%）。`;
     } else {
       const thresholdQty = W.num(item.claim) * threshold;
       const excessValue = item.excessPct != null ? Number(item.excessPct) : ((W.num(item.closing) - W.num(item.claim)) / W.num(item.claim)) * 100;
-      basis = `库存结余 ${W.fmtQty(item.closing)} > 领用 ${W.fmtQty(item.claim)} × ${threshold.toFixed(2)}（${W.fmtQty(thresholdQty)}）；超出比例 = (${W.fmtQty(item.closing)} - ${W.fmtQty(item.claim)}) ÷ ${W.fmtQty(item.claim)} = ${excessValue.toFixed(1)}% > ${sfWarnPct()}%，判定为积压。`;
+      basis = `库存结余 ${W.fmtQty(item.closing)} > 领用 ${W.fmtQty(item.claim)} × ${threshold.toFixed(2)}（${W.fmtQty(thresholdQty)}）；超出比例 = (${W.fmtQty(item.closing)} - ${W.fmtQty(item.claim)}) ÷ ${W.fmtQty(item.claim)} = ${excessValue.toFixed(1)}% > ${warnPct}%，判定为积压。`;
     }
     const typeTag = item.kind === 'consumption' ? '<span class="tag red">超领</span>' : '<span class="tag yellow">积压</span>';
     openModal(modalShell(`🔎 ${W.esc(item.materialName)} · 预警追溯`, `
@@ -3026,7 +3053,13 @@
     `, '<button class="btn pri" onclick="closeModal()">关闭</button>'), '1120px');
   }
 
-  async function exportStockFlow(scope, flow, filters, start, end) {
+  async function exportStockFlow(scope, flow, filters, start, end, options = {}) {
+    const warnPct = sfWarnPct(options.warnPct == null ? FILTER.sfWarnPct : options.warnPct);
+    const dashboardTitle = options.title || '总仪表盘（行政用品）';
+    const exportName = options.exportName || '总仪表盘';
+    const logName = options.logName || '行政用品总仪表盘';
+    const entity = options.entity || 'stockflow';
+    const toastText = options.toast || '总仪表盘明细已导出';
     const labels = sfPeriodLabels(start, end);
     const summary = sfPeriodSummary(flow, start, end);
     const periodPoints = flow.monthlyRows.filter(row => row.month >= start && row.month <= end);
@@ -3034,10 +3067,10 @@
     const materialRows = filters.drillDept ? sfDeptMaterialRows(flow, start, end, filters.drillDept) : sfRangeMaterialRows(flow, start, end, '');
     const warningRows = sfFilterWarningRows(flow.warnings, { start, end, kind: filters.warnType || '', dept: filters.warnDept || '', materialId: filters.warnMaterialId || '' });
     const overviewRows = [
-      ['总仪表盘（行政用品）'],
+      [dashboardTitle],
       ['统计期间', sfPeriodText(start, end)],
       ['部门', filters.depts && filters.depts.length ? filters.depts.join('、') : '全部部门'],
-      ['积压阈值', `${sfWarnPct()}%`],
+      ['积压阈值', `${warnPct}%`],
       ['预警筛选', sfWarningScopeText({ kind: filters.warnType || '', dept: filters.warnDept || '' })],
       ['指标', '数量', '笔数'],
       [labels.opening, summary.opening, ''],
@@ -3091,36 +3124,53 @@
     const names = scope === 'all' ? allSheets : scope === 'month' ? [allSheets[0], allSheets[1], allSheets[4]] : scope === 'dept' ? [allSheets[0], allSheets[2], allSheets[4]] : scope === 'material' ? [allSheets[0], allSheets[3], allSheets[4]] : [allSheets[0], allSheets[4]];
     try {
       const bytes = await W.xlsxBuild(names);
-      W.downloadBlob(bytes, `总仪表盘_${scopeNames[scope] || '全部'}_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      W.logOp('导出', 'stockflow', '', `导出行政用品总仪表盘（${scopeNames[scope] || '全部'}，${sfPeriodText(start, end)}，部门：${filters.depts && filters.depts.length ? filters.depts.join('、') : '全部'}）`);
+      W.downloadBlob(bytes, `${exportName}_${scopeNames[scope] || '全部'}_${start}_${end}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      W.logOp('导出', entity, '', `导出${logName}（${scopeNames[scope] || '全部'}，${sfPeriodText(start, end)}，部门：${filters.depts && filters.depts.length ? filters.depts.join('、') : '全部'}）`);
       W.saveState();
-      W.toast('总仪表盘明细已导出');
+      W.toast(toastText);
     } catch (error) { W.toast('导出失败：' + error.message); }
   }
 
-  function renderStockFlowDashboard() {
-    const pane = $('#pane-stockflow');
+  function renderStockFlowDashboard(options = {}) {
+    const source = options.source === 'oa' ? 'oa' : 'admin';
+    const isOa = source === 'oa';
+    const itemLabel = isOa ? 'OA耗材' : '行政用品';
+    const pane = $(isOa ? '#pane-oadashboard' : '#pane-stockflow');
+    const state = sfDashboardState(source);
+    const prefix = isOa ? 'oa' : 'sf';
+    const dashboardTitle = isOa ? 'OA耗材仪表盘' : '总仪表盘';
+    const byId = suffix => document.getElementById(prefix + suffix);
     if (!pane) return;
-    if (!FILTER.sfStart) FILTER.sfStart = W.thisMonth();
-    if (!FILTER.sfEnd) FILTER.sfEnd = FILTER.sfStart;
-    if (FILTER.sfEnd < FILTER.sfStart) FILTER.sfEnd = FILTER.sfStart;
-    FILTER.sfWarnPct = sfWarnPct();
-    const base = sfBuildBase();
+    if (!state.start) state.start = W.thisMonth();
+    if (!state.end) state.end = state.start;
+    if (state.end < state.start) state.end = state.start;
+    const warnPct = sfWarnPct(state.warnPct);
+    state.warnPct = warnPct;
+    const exportOptions = {
+      warnPct,
+      title: isOa ? 'OA耗材仪表盘' : '总仪表盘（行政用品）',
+      exportName: dashboardTitle,
+      logName: isOa ? 'OA耗材仪表盘' : '行政用品总仪表盘',
+      entity: isOa ? 'oadashboard' : 'stockflow',
+      toast: isOa ? 'OA耗材仪表盘明细已导出' : '总仪表盘明细已导出'
+    };
+    const warnStorageKey = isOa ? OA_WARN_KEY : SF_WARN_KEY;
+    const base = sfBuildBase(source);
     const configuredRegions = Array.isArray(W.REGIONS) ? W.REGIONS.map(id => W.REGION_LABEL[id] || id) : [];
     const allDepts = sfOrderedDepartments([...new Set([...SF_DEPARTMENT_ORDER, ...configuredRegions, ...base.groups.map(group => group.dept)])]);
-    const savedDepts = Array.isArray(FILTER.sfDepts) ? FILTER.sfDepts : [];
+    const savedDepts = Array.isArray(state.depts) ? state.depts : [];
     const expandedDepts = sfExpandDeptSelection(savedDepts.map(value => String(value || '').trim()).filter(Boolean));
-    FILTER.sfDepts = [...new Set(expandedDepts.filter(value => allDepts.includes(value)))];
-    if (FILTER.sfDepts.length === allDepts.length) FILTER.sfDepts = [];
-    const filters = { start: FILTER.sfStart, end: FILTER.sfEnd, depts: FILTER.sfDepts.slice() };
-    const flow = sfComputeFlow(base, filters, FILTER.sfWarnPct);
-    if (FILTER.sfDrillMonth && !flow.months.includes(FILTER.sfDrillMonth)) FILTER.sfDrillMonth = '';
-    const effectiveStart = FILTER.sfDrillMonth || filters.start;
-    const effectiveEnd = FILTER.sfDrillMonth || filters.end;
+    state.depts = [...new Set(expandedDepts.filter(value => allDepts.includes(value)))];
+    if (state.depts.length === allDepts.length) state.depts = [];
+    const filters = { start: state.start, end: state.end, depts: state.depts.slice() };
+    const flow = sfComputeFlow(base, filters, warnPct);
+    if (state.drillMonth && !flow.months.includes(state.drillMonth)) state.drillMonth = '';
+    const effectiveStart = state.drillMonth || filters.start;
+    const effectiveEnd = state.drillMonth || filters.end;
     const summary = sfPeriodSummary(flow, effectiveStart, effectiveEnd);
     const deptRows = sfDepartmentRows(flow, effectiveStart, effectiveEnd);
-    if (FILTER.sfDrillDept && !deptRows.some(row => row.dept === FILTER.sfDrillDept)) FILTER.sfDrillDept = '';
-    const materialRows = FILTER.sfDrillDept ? sfDeptMaterialRows(flow, effectiveStart, effectiveEnd, FILTER.sfDrillDept) : [];
+    if (state.drillDept && !deptRows.some(row => row.dept === state.drillDept)) state.drillDept = '';
+    const materialRows = state.drillDept ? sfDeptMaterialRows(flow, effectiveStart, effectiveEnd, state.drillDept) : [];
     const labels = sfPeriodLabels(effectiveStart, effectiveEnd);
     const currentMonth = W.thisMonth();
     const previousMonth = dashPreviousMonths(effectiveStart, 2)[0];
@@ -3128,21 +3178,21 @@
     const quickRange = kind => ovQuickRange(kind, currentMonth);
     const activeQuick = kind => { const [start, end] = quickRange(kind); return filters.start === start && filters.end === end; };
     const quickButtons = [['month', '本月'], ['3', '近3个月'], ['6', '近6个月'], ['year', '本年']].map(([kind, label]) => `<button type="button" class="btn sm ov-range-btn ${activeQuick(kind) ? 'active' : ''}" data-sf-range="${kind}">${label}</button>`).join('');
-    const selectedDepts = new Set(FILTER.sfDepts);
+    const selectedDepts = new Set(state.depts);
     const deptOptions = sfDeptTreeOptionsHtml(allDepts, selectedDepts);
     const deptSummary = sfDeptSummaryLabel([...selectedDepts], allDepts);
-    const monthChart = sfMonthChart(flow.monthlyRows, FILTER.sfDrillMonth, flow.warnings);
-    const deptChart = sfDeptChart(deptRows, FILTER.sfDrillDept, labels);
+    const monthChart = sfMonthChart(flow.monthlyRows, state.drillMonth, flow.warnings, itemLabel);
+    const deptChart = sfDeptChart(deptRows, state.drillDept, labels, itemLabel);
     const monthLegend = mgmtLegend([{ label: '上月结余', color: SF_COLORS.opening }, { label: '本月请购', color: SF_COLORS.purchase }, { label: '当月消耗', color: SF_COLORS.consumption }], 'dot');
     const stageLegend = sfStageLegend(labels);
     const deptLegend = stageLegend;
     const materialLegend = stageLegend;
-    const materialChart = FILTER.sfDrillDept ? sfMaterialChart(materialRows, '', labels) : '';
-    const materialCard = FILTER.sfDrillDept
+    const materialChart = state.drillDept ? sfMaterialChart(materialRows, '', labels, itemLabel) : '';
+    const materialCard = state.drillDept
       ? materialChart
       : '<div class="mgmt-chart-empty">暂无数据</div>';
-    FILTER.sfWarnType = ['', 'consumption', 'backlog'].includes(FILTER.sfWarnType) ? FILTER.sfWarnType : '';
-    const warningType = FILTER.sfWarnType;
+    state.warnType = ['', 'consumption', 'backlog'].includes(state.warnType) ? state.warnType : '';
+    const warningType = state.warnType;
     const rangeWarnings = sfFilterWarningRows(flow.warnings, { start: filters.start, end: filters.end });
     const warningDeptNames = new Set();
     for (const item of rangeWarnings) {
@@ -3153,14 +3203,14 @@
       if (parent) warningDeptNames.add(parent);
     }
     const warningDepts = sfOrderedDepartments([...warningDeptNames]);
-    const warnDept = warningDepts.includes(FILTER.sfWarnDept) ? FILTER.sfWarnDept : '';
-    FILTER.sfWarnDept = warnDept;
+    const warnDept = warningDepts.includes(state.warnDept) ? state.warnDept : '';
+    state.warnDept = warnDept;
     const warningRows = sfFilterWarningRows(rangeWarnings, { kind: warningType, dept: warnDept });
-    const warningThreshold = 1 + sfWarnPct() / 100;
+    const warningThreshold = 1 + warnPct / 100;
     const chartWarnings = sfFilterWarningRows(rangeWarnings, { start: filters.start, end: filters.end, dept: warnDept });
     const chartConsumptionCount = chartWarnings.filter(item => item.kind === 'consumption').length;
     const chartBacklogCount = chartWarnings.filter(item => item.kind === 'backlog').length;
-    const warningTurnoverChart = sfWarningTurnoverChart(flow, filters.start, filters.end, sfWarnPct(), rangeWarnings, warnDept);
+    const warningTurnoverChart = sfWarningTurnoverChart(flow, filters.start, filters.end, warnPct, rangeWarnings, warnDept);
     const warningTurnoverLegend = mgmtLegend([
       { label: '库存/领用比', color: SF_COLORS.purchase },
       { label: `阈值 ${warningThreshold.toFixed(2)}`, color: SF_COLORS.backlog },
@@ -3184,23 +3234,23 @@
     pane.innerHTML = `
       <div class="card mgmt-filter-card sf-filter-card">
         <div class="mgmt-filter-head">
-          <div><h3>总仪表盘</h3></div>
-          <div class="ov-head-actions"><button type="button" class="btn sm" id="sfExportAll">导出全部明细</button></div>
+          <div><h3>${W.esc(dashboardTitle)}</h3></div>
+          <div class="ov-head-actions"><button type="button" class="btn sm" id="${prefix}ExportAll">导出全部明细</button></div>
         </div>
         <div class="mgmt-filter-bar">
-          <label>开始月份<input type="month" id="sfStart" value="${W.esc(filters.start)}"></label>
-          <label>结束月份<input type="month" id="sfEnd" value="${W.esc(filters.end)}"></label>
+          <label>开始月份<input type="month" id="${prefix}Start" value="${W.esc(filters.start)}"></label>
+          <label>结束月份<input type="month" id="${prefix}End" value="${W.esc(filters.end)}"></label>
           <div class="ov-quick-ranges"><span class="mgmt-filter-label">快捷时间</span>${quickButtons}</div>
-          <label class="sf-threshold-wrap">积压阈值(%)<input id="sfWarnPct" type="number" min="0" max="100" step="1" value="${sfWarnPct()}"></label>
+          <label class="sf-threshold-wrap">积压阈值(%)<input id="${prefix}WarnPct" type="number" min="0" max="100" step="1" value="${warnPct}"></label>
         </div>
         <div class="mgmt-dept-group ov-dept-filter sf-dept-filter" style="margin-top:10px">
           <span class="mgmt-filter-label">部门（可多选）</span>
-          <details class="ov-multi-select sf-dept-picker" id="sfDeptPicker">
-            <summary aria-label="选择部门"><span class="ov-multi-value" id="sfDeptSummary">${W.esc(deptSummary)}</span><span class="ov-multi-arrow">▾</span></summary>
+          <details class="ov-multi-select sf-dept-picker" id="${prefix}DeptPicker">
+            <summary aria-label="选择部门"><span class="ov-multi-value" id="${prefix}DeptSummary">${W.esc(deptSummary)}</span><span class="ov-multi-arrow">▾</span></summary>
             <div class="ov-multi-popover">
-              <div class="ov-multi-actions"><button type="button" class="btn sm" id="sfDeptAll">全选</button><button type="button" class="btn sm" id="sfDeptClear">清空</button></div>
+              <div class="ov-multi-actions"><button type="button" class="btn sm" id="${prefix}DeptAll">全选</button><button type="button" class="btn sm" id="${prefix}DeptClear">清空</button></div>
               ${deptOptions}
-              <div class="ov-multi-footer"><button type="button" class="btn sm" id="sfDeptCancel">取消</button><button type="button" class="btn pri sm" id="sfDeptApply">应用</button></div>
+              <div class="ov-multi-footer"><button type="button" class="btn sm" id="${prefix}DeptCancel">取消</button><button type="button" class="btn pri sm" id="${prefix}DeptApply">应用</button></div>
             </div>
           </details>
         </div>
@@ -3210,41 +3260,41 @@
         <button type="button" class="mgmt-kpi blue sf-kpi" data-sf-kpi="purchase" title="本月请购 ${W.fmtQty(summary.purchase)}；${summary.purchaseCount} 笔已核准申领"><span class="l">${W.esc(labels.purchase)}</span><span class="v">${W.esc(mgmtCompact(summary.purchase))}</span></button>
         <button type="button" class="mgmt-kpi orange sf-kpi" data-sf-kpi="consumption" title="当月消耗 ${W.fmtQty(summary.consumption)}；${summary.consumptionCount} 笔初始下发"><span class="l">${W.esc(labels.consumption)}</span><span class="v">${W.esc(mgmtCompact(summary.consumption))}</span></button>
         <button type="button" class="mgmt-kpi red sf-kpi" data-sf-kpi="consumptionWarn" title="超领预警 ${summary.consumptionWarningCount} 条；规则：当月消耗 &gt; 领用"><span class="l">超领预警</span><span class="v">${summary.consumptionWarningCount}</span></button>
-        <button type="button" class="mgmt-kpi yellow sf-kpi" data-sf-kpi="backlogWarn" title="库存积压预警 ${summary.backlogWarningCount} 条；规则：库存结余 &gt; 领用 × ${(1 + sfWarnPct() / 100).toFixed(2)}，无领用且有库存也计入"><span class="l">库存积压预警</span><span class="v">${summary.backlogWarningCount}</span></button>
+        <button type="button" class="mgmt-kpi yellow sf-kpi" data-sf-kpi="backlogWarn" title="库存积压预警 ${summary.backlogWarningCount} 条；规则：库存结余 &gt; 领用 × ${(1 + warnPct / 100).toFixed(2)}，无领用且有库存也计入"><span class="l">库存积压预警</span><span class="v">${summary.backlogWarningCount}</span></button>
       </div>
       <div class="sf-stage-bar">
         <div class="sf-stage-crumbs">
           <span class="sf-stage-tag">L1 月度汇总</span>
-          ${(FILTER.sfDrillMonth || FILTER.sfDrillDept) ? `<span>→</span><span class="sf-stage-tag l2">L2 ${W.esc(FILTER.sfDrillMonth || rangeText)} 一级部门汇总</span>` : ''}
-          ${FILTER.sfDrillDept ? `<span>→</span><span class="sf-stage-tag l3">L3 ${W.esc(FILTER.sfDrillDept)} 物料明细</span>` : ''}
+          ${(state.drillMonth || state.drillDept) ? `<span>→</span><span class="sf-stage-tag l2">L2 ${W.esc(state.drillMonth || rangeText)} 一级部门汇总</span>` : ''}
+          ${state.drillDept ? `<span>→</span><span class="sf-stage-tag l3">L3 ${W.esc(state.drillDept)} 物料明细</span>` : ''}
         </div>
         <div class="sf-stage-actions">
-          ${FILTER.sfDrillMonth ? '<button type="button" class="btn sm" data-sf-back="month">返回区间汇总</button>' : ''}
-          ${FILTER.sfDrillDept ? '<button type="button" class="btn sm" data-sf-back="dept">返回一级部门汇总</button>' : ''}
+          ${state.drillMonth ? '<button type="button" class="btn sm" data-sf-back="month">返回区间汇总</button>' : ''}
+          ${state.drillDept ? '<button type="button" class="btn sm" data-sf-back="dept">返回一级部门汇总</button>' : ''}
         </div>
       </div>
-      <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-month">
+      <div class="card mgmt-chart-card sf-stage-card" id="${prefix}-stage-month">
         <div class="sf-stage-head">
           <div><h3><span class="sf-stage-tag">L1</span> 月度汇总</h3>${monthLegend}</div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="month">查看明细</button><button type="button" class="btn sm" data-sf-export="month">导出明细</button></div>
         </div>
         ${monthChart}
       </div>
-      <div class="card mgmt-chart-card sf-stage-card" id="sf-stage-dept">
+      <div class="card mgmt-chart-card sf-stage-card" id="${prefix}-stage-dept">
         <div class="sf-stage-head">
           <div><h3><span class="sf-stage-tag l2">L2</span> 一级部门汇总</h3>${deptLegend}</div>
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-view="dept">查看明细</button><button type="button" class="btn sm" data-sf-export="dept">导出明细</button></div>
         </div>
         ${deptChart}
       </div>
-      <div class="card sf-stage-card" id="sf-stage-material">
+      <div class="card sf-stage-card" id="${prefix}-stage-material">
         <div class="sf-stage-head">
-          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细</h3>${FILTER.sfDrillDept ? materialLegend : ''}</div>
-          ${FILTER.sfDrillDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-export="material">导出明细</button></div>' : ''}
+          <div><h3><span class="sf-stage-tag l3">L3</span> 物料明细</h3>${state.drillDept ? materialLegend : ''}</div>
+          ${state.drillDept ? '<div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-export="material">导出明细</button></div>' : ''}
         </div>
         ${materialCard}
       </div>
-      <section class="card sf-warning-section" id="sf-warning-section" aria-label="库存周转与预警趋势">
+      <section class="card sf-warning-section" id="${prefix}-warning-section" aria-label="${W.esc(dashboardTitle)}库存周转与预警趋势">
         <div class="sf-stage-head sf-warning-head">
           <div>
             <h3><span class="sf-stage-tag warn">预警</span> 库存周转与预警趋势 <span class="sf-warning-title-counts"><span class="tag red">超领 ${chartConsumptionCount} 条</span><span class="tag yellow">积压 ${chartBacklogCount} 条</span></span></h3>
@@ -3253,14 +3303,14 @@
           <div class="sf-stage-actions"><button type="button" class="btn sm" data-sf-warnings-view>查看预警明细</button><button type="button" class="btn sm" data-sf-warnings-export>导出预警</button></div>
         </div>
         <div class="sf-warning-filter-bar">
-          <label>预警类型<select id="sfWarnType">${warningTypeOptions}</select></label>
-          <label>部门<select id="sfWarnDept">${warningDeptOptions}</select></label>
-          <button type="button" class="btn sm" id="sfWarnFilterReset">重置预警筛选</button>
+          <label>预警类型<select id="${prefix}WarnType">${warningTypeOptions}</select></label>
+          <label>部门<select id="${prefix}WarnDept">${warningDeptOptions}</select></label>
+          <button type="button" class="btn sm" id="${prefix}WarnFilterReset">重置预警筛选</button>
         </div>
         <div class="sf-warning-chart-card">
           ${warningTurnoverChart}
         </div>
-        <div class="sf-warning-table-card" id="sf-warning-detail">
+        <div class="sf-warning-table-card" id="${prefix}-warning-detail">
           <div class="sf-stage-head">
             <div><h3>预警明细</h3></div>
             <div class="sf-warning-count">共 ${warningRows.length} 条</div>
@@ -3273,33 +3323,33 @@
           </div>
         </div>
       </section>`;
-    const scrollToWarningSection = () => requestAnimationFrame(() => { const el = $('#sf-warning-section'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    const scrollToWarningSection = () => requestAnimationFrame(() => { const el = byId('-warning-section'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const applyFilters = () => {
-      let start = $('#sfStart').value || W.thisMonth();
-      let end = $('#sfEnd').value || start;
+      let start = byId('Start').value || W.thisMonth();
+      let end = byId('End').value || start;
       if (end < start) [start, end] = [end, start];
-      FILTER.sfStart = start;
-      FILTER.sfEnd = end;
-      FILTER.sfDrillMonth = '';
-      FILTER.sfDrillDept = '';
-      FILTER.sfWarnDept = '';
+      state.start = start;
+      state.end = end;
+      state.drillMonth = '';
+      state.drillDept = '';
+      state.warnDept = '';
       W.renderAll();
     };
-    $('#sfStart').onchange = applyFilters;
-    $('#sfEnd').onchange = applyFilters;
-    $('#sfWarnPct').onchange = () => {
-      const raw = Number($('#sfWarnPct').value);
-      FILTER.sfWarnPct = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 15;
-      try { localStorage.setItem(SF_WARN_KEY, JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: FILTER.sfWarnPct })); } catch (e) { }
+    byId('Start').onchange = applyFilters;
+    byId('End').onchange = applyFilters;
+    byId('WarnPct').onchange = () => {
+      const raw = Number(byId('WarnPct').value);
+      state.warnPct = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 15;
+      try { localStorage.setItem(warnStorageKey, JSON.stringify({ version: SF_WARN_CFG_VERSION, warnPct: state.warnPct })); } catch (e) { }
       W.renderAll();
     };
     pane.querySelectorAll('[data-sf-range]').forEach(button => button.onclick = () => {
       const [start, end] = quickRange(button.dataset.sfRange);
-      FILTER.sfStart = start;
-      FILTER.sfEnd = end;
-      FILTER.sfDrillMonth = '';
-      FILTER.sfDrillDept = '';
-      FILTER.sfWarnDept = '';
+      state.start = start;
+      state.end = end;
+      state.drillMonth = '';
+      state.drillDept = '';
+      state.warnDept = '';
       W.renderAll();
     });
     const deptChecks = [...pane.querySelectorAll('[data-sf-dept-option]')];
@@ -3307,7 +3357,7 @@
     const checkedDeptNames = () => deptChecks.filter(input => input.checked).map(input => input.value);
     const refreshDeptSummary = () => {
       const names = checkedDeptNames();
-      $('#sfDeptSummary').textContent = sfDeptSummaryLabel(names, allDepts);
+      byId('DeptSummary').textContent = sfDeptSummaryLabel(names, allDepts);
     };
     const syncDeptTreeGroup = group => {
       const parent = group.querySelector('[data-sf-dept-parent]');
@@ -3331,48 +3381,48 @@
       syncDeptTreeGroup(group);
     });
     deptChecks.filter(input => !input.dataset.sfDeptParent && !input.dataset.sfDeptChild).forEach(input => input.onchange = refreshDeptSummary);
-    $('#sfDeptAll').onclick = () => {
+    byId('DeptAll').onclick = () => {
       deptChecks.forEach(input => { input.checked = true; });
       deptTreeGroups.forEach(group => { const parent = group.querySelector('[data-sf-dept-parent]'); if (parent) parent.indeterminate = false; });
       refreshDeptSummary();
     };
-    $('#sfDeptClear').onclick = () => {
+    byId('DeptClear').onclick = () => {
       deptChecks.forEach(input => { input.checked = false; });
       deptTreeGroups.forEach(group => { const parent = group.querySelector('[data-sf-dept-parent]'); if (parent) parent.indeterminate = false; });
       refreshDeptSummary();
     };
-    $('#sfDeptCancel').onclick = () => { $('#sfDeptPicker').open = false; };
-    $('#sfDeptApply').onclick = () => {
+    byId('DeptCancel').onclick = () => { byId('DeptPicker').open = false; };
+    byId('DeptApply').onclick = () => {
       const names = checkedDeptNames();
-      FILTER.sfDepts = names.length === allDepts.length ? [] : names;
-      if (FILTER.sfDrillDept && !FILTER.sfDepts.includes(FILTER.sfDrillDept)) FILTER.sfDrillDept = '';
-      FILTER.sfWarnDept = '';
+      state.depts = names.length === allDepts.length ? [] : names;
+      if (state.drillDept && !state.depts.includes(state.drillDept)) state.drillDept = '';
+      state.warnDept = '';
       W.renderAll();
     };
     pane.querySelectorAll('[data-sf-back]').forEach(button => button.onclick = () => {
       if (button.dataset.sfBack === 'dept') {
-        FILTER.sfDrillDept = '';
+        state.drillDept = '';
         W.renderAll();
-        requestAnimationFrame(() => { const el = $('#sf-stage-dept'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        requestAnimationFrame(() => { const el = byId('-stage-dept'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       } else {
-        FILTER.sfDrillMonth = '';
-        FILTER.sfDrillDept = '';
+        state.drillMonth = '';
+        state.drillDept = '';
         W.renderAll();
-        requestAnimationFrame(() => { const el = $('#sf-stage-month'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        requestAnimationFrame(() => { const el = byId('-stage-month'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       }
     });
     pane.querySelectorAll('[data-sf-month-click]').forEach(node => node.onclick = event => {
       if (event.target.closest('[data-sf-warning-jump]')) return;
-      FILTER.sfDrillMonth = node.dataset.sfMonthClick;
-      FILTER.sfDrillDept = '';
+      state.drillMonth = node.dataset.sfMonthClick;
+      state.drillDept = '';
       W.renderAll();
-      requestAnimationFrame(() => { const el = $('#sf-stage-dept'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      requestAnimationFrame(() => { const el = byId('-stage-dept'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
     pane.querySelectorAll('[data-sf-dept-click]').forEach(node => node.onclick = event => {
       if (event.target.closest('[data-sf-warning-jump]')) return;
-      FILTER.sfDrillDept = node.dataset.sfDeptClick;
+      state.drillDept = node.dataset.sfDeptClick;
       W.renderAll();
-      requestAnimationFrame(() => { const el = $('#sf-stage-material'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      requestAnimationFrame(() => { const el = byId('-stage-material'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
     pane.querySelectorAll('[data-sf-warning-jump]').forEach(node => node.onclick = event => {
       event.stopPropagation();
@@ -3385,24 +3435,24 @@
         const material = materialRows.find(item => item.key === materialNode.dataset.sfMaterialClick);
         dept = material ? material.dept : '';
       }
-      FILTER.sfWarnType = dot ? dot.dataset.sfWarnKind || '' : '';
-      FILTER.sfWarnDept = dept;
+      state.warnType = dot ? dot.dataset.sfWarnKind || '' : '';
+      state.warnDept = dept;
       W.renderAll();
       scrollToWarningSection();
     });
-    $('#sfWarnType').onchange = () => {
-      FILTER.sfWarnType = $('#sfWarnType').value || '';
+    byId('WarnType').onchange = () => {
+      state.warnType = byId('WarnType').value || '';
       W.renderAll();
       scrollToWarningSection();
     };
-    $('#sfWarnDept').onchange = () => {
-      FILTER.sfWarnDept = $('#sfWarnDept').value || '';
+    byId('WarnDept').onchange = () => {
+      state.warnDept = byId('WarnDept').value || '';
       W.renderAll();
       scrollToWarningSection();
     };
-    $('#sfWarnFilterReset').onclick = () => {
-      FILTER.sfWarnType = '';
-      FILTER.sfWarnDept = '';
+    byId('WarnFilterReset').onclick = () => {
+      state.warnType = '';
+      state.warnDept = '';
       W.renderAll();
       scrollToWarningSection();
     };
@@ -3413,7 +3463,9 @@
           start: filters.start,
           end: filters.end,
           month: node.dataset.sfWarnPointMonth || '',
-          dept: warnDept
+          dept: warnDept,
+          warnPct,
+          exportOptions
         });
       };
       node.onclick = event => { event.stopPropagation(); openPoint(); };
@@ -3426,34 +3478,36 @@
     });
     pane.querySelectorAll('[data-sf-warning-row]').forEach(node => node.onclick = () => {
       const item = warningRows[Number(node.dataset.sfWarningRow)];
-      if (item) openStockFlowWarningDetail(item, flow, filters);
+      if (item) openStockFlowWarningDetail(item, flow, filters, warnPct);
     });
     pane.querySelectorAll('[data-sf-warnings-view]').forEach(button => button.onclick = () => {
       openStockFlowWarnings(flow, filters, {
         start: filters.start,
         end: filters.end,
         kind: warningType,
-        dept: warnDept
+        dept: warnDept,
+        warnPct,
+        exportOptions
       });
     });
     pane.querySelectorAll('[data-sf-warnings-export]').forEach(button => button.onclick = () => {
-      exportStockFlow('warnings', flow, { ...filters, warnType: warningType, warnDept: warnDept }, filters.start, filters.end);
+      exportStockFlow('warnings', flow, { ...filters, warnType: warningType, warnDept: warnDept }, filters.start, filters.end, exportOptions);
     });
     pane.querySelectorAll('[data-sf-view]').forEach(button => button.onclick = () => {
-      if (button.dataset.sfView === 'month') openStockFlowMonthModal(flow, filters, effectiveStart, effectiveEnd);
-      else openStockFlowDeptModal(deptRows, effectiveStart, effectiveEnd);
+      if (button.dataset.sfView === 'month') openStockFlowMonthModal(flow, filters, effectiveStart, effectiveEnd, { itemLabel, exportOptions });
+      else openStockFlowDeptModal(deptRows, effectiveStart, effectiveEnd, { itemLabel });
     });
     pane.querySelectorAll('[data-sf-export]').forEach(button => button.onclick = () => {
-      const exportFilters = button.dataset.sfExport === 'material' ? { ...filters, drillDept: FILTER.sfDrillDept } : filters;
-      exportStockFlow(button.dataset.sfExport, flow, exportFilters, effectiveStart, effectiveEnd);
+      const exportFilters = button.dataset.sfExport === 'material' ? { ...filters, drillDept: state.drillDept } : filters;
+      exportStockFlow(button.dataset.sfExport, flow, exportFilters, effectiveStart, effectiveEnd, exportOptions);
     });
-    $('#sfExportAll').onclick = () => exportStockFlow('all', flow, filters, filters.start, filters.end);
+    byId('ExportAll').onclick = () => exportStockFlow('all', flow, filters, filters.start, filters.end, exportOptions);
     pane.querySelectorAll('[data-sf-kpi]').forEach(button => button.onclick = () => {
       const key = button.dataset.sfKpi;
       if (key === 'consumptionWarn' || key === 'backlogWarn') {
-        openStockFlowWarnings(flow, filters, { start: effectiveStart, end: effectiveEnd, kind: key === 'consumptionWarn' ? 'consumption' : 'backlog' });
+        openStockFlowWarnings(flow, filters, { start: effectiveStart, end: effectiveEnd, kind: key === 'consumptionWarn' ? 'consumption' : 'backlog', warnPct, exportOptions });
       } else {
-        openStockFlowMonthModal(flow, filters, effectiveStart, effectiveEnd);
+        openStockFlowMonthModal(flow, filters, effectiveStart, effectiveEnd, { itemLabel, exportOptions });
       }
     });
     pane.querySelectorAll('[data-sf-material-click]').forEach(node => node.onclick = event => {
@@ -3462,6 +3516,10 @@
       if (item) openStockFlowMaterialDetail(item, effectiveStart, effectiveEnd);
     });
     bindManagementChartTips(pane);
+  }
+
+  function renderOaDashboard() {
+    renderStockFlowDashboard({ source: 'oa' });
   }
 
   /* ================= 总览仪表盘 ================= */
@@ -6550,7 +6608,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.61服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.62服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -7426,6 +7484,7 @@
       if (curTab !== initial) { /* 保持当前页签 */ }
       switch (curTab) {
         case 'stockflow': renderStockFlowDashboard(); break;
+        case 'oadashboard': renderOaDashboard(); break;
         case 'alerts': renderAlerts(); break;
         case 'inventory': renderInventoryDashboard(); break;
         case 'materials': renderMaterials(); break;
