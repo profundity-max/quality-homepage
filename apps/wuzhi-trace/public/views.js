@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.62 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.63 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -883,7 +883,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.62 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.63 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -2147,6 +2147,7 @@
         by: purchase.by || ''
       });
     }
+    const receiptArrivalIds = new Set();
     for (const receipt of W.list('receipts')) {
       const arrival = arrivals.get(receipt.aid);
       const purchase = arrival ? purchasesById.get(arrival.pid) : null;
@@ -2155,6 +2156,7 @@
       if (!materialId || !materials.has(materialId)) continue;
       const group = ensure(materialId, sfPurchaseDept(purchase));
       if (!group) continue;
+      if (receipt.aid) receiptArrivalIds.add(receipt.aid);
       const date = receipt.recvAt || (arrival && arrival.arrDate) || '';
       group.receipts.push({
         id: receipt.id,
@@ -2170,6 +2172,7 @@
       const arrival = arrivals.get(dispatch.aid);
       const purchase = arrival ? purchasesById.get(arrival.pid) : null;
       if (!purchase || !sourceIds.has(purchase.id)) continue;
+      if (!receiptArrivalIds.has(dispatch.aid)) continue;
       const materialId = dispatch.mid || (arrival && arrival.mid) || purchase.mid;
       if (!materialId || !materials.has(materialId)) continue;
       const group = ensure(materialId, sfPurchaseDept(purchase));
@@ -6608,7 +6611,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.62服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.63服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

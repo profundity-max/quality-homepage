@@ -88,6 +88,47 @@ try {
   assert.equal(await kpi('consumptionWarn'), 1);
   assert.equal(await kpi('backlogWarn'), 2);
 
+  // 删除的上游记录不得进入看板：签收被删除后的孤立分发不计入消耗，被删除物料的全链路也不计数。
+  const deletionCheck = await page.evaluate(({ current, previous }) => {
+    const W = window.WZ;
+    const upsertPurchase = (id, mid, qty, date, unit) => W.upsert('purchases', {
+      id, mid, qty, date, dept: '品质部', oaRequestUnit: unit, requestSource: 'OA请购',
+      project: 'Jupiter', projectStage: 'MP', approvalStatus: W.APPROVAL_APPROVED,
+      approvedAt: `${date} 09:00:00`, by: '申请人', approvedBy: '武欣雨'
+    }, `OA仪表盘删除链路测试 ${id}`);
+    // 场景 A：历史上月签收被删除，但对应分发仍留在库中，不得让上月结余变负。
+    W.upsert('materials', { id: 'm-oa-orphan', code: 'OA-ORPHAN', name: 'OA孤立分发物料', spec: '', unit: 'PCS', category: '耗材', safe: 0 }, 'OA仪表盘删除链路测试物料');
+    upsertPurchase('p-oa-orphan', 'm-oa-orphan', 9, `${previous}-06`, 'QC');
+    W.upsert('arrivals', { id: 'a-oa-orphan', pid: 'p-oa-orphan', mid: 'm-oa-orphan', arrQty: 9, arrDate: `${previous}-06` }, 'OA仪表盘删除链路测试到货');
+    W.upsert('receipts', { id: 'r-oa-orphan', aid: 'a-oa-orphan', recvQty: 9, recvBy: '文员', recvAt: `${previous}-06 10:00:00` }, 'OA仪表盘删除链路测试签收');
+    W.upsert('dispatches', { id: 'd-oa-orphan', aid: 'a-oa-orphan', mid: 'm-oa-orphan', qty: 9, at: `${previous}-07 11:00:00`, parentDept: 'QC', region: 'QC', byWho: '文员', claimantName: '张一' }, 'OA仪表盘删除链路测试下发');
+    W.remove('receipts', 'r-oa-orphan');
+    // 场景 B：整条链路仍在，但物料已被删除，本月请购与消耗都不得计数。
+    W.upsert('materials', { id: 'm-oa-removed', code: 'OA-REMOVED', name: 'OA已删除物料', spec: '', unit: 'PCS', category: '耗材', safe: 0 }, 'OA仪表盘删除链路测试物料');
+    upsertPurchase('p-oa-removed', 'm-oa-removed', 33, `${current}-06`, 'QC');
+    W.upsert('arrivals', { id: 'a-oa-removed', pid: 'p-oa-removed', mid: 'm-oa-removed', arrQty: 33, arrDate: `${current}-06` }, 'OA仪表盘删除链路测试到货');
+    W.upsert('receipts', { id: 'r-oa-removed', aid: 'a-oa-removed', recvQty: 33, recvBy: '文员', recvAt: `${current}-06 10:00:00` }, 'OA仪表盘删除链路测试签收');
+    W.upsert('dispatches', { id: 'd-oa-removed', aid: 'a-oa-removed', mid: 'm-oa-removed', qty: 33, at: `${current}-07 11:00:00`, parentDept: 'QC', region: 'QC', byWho: '文员', claimantName: '张一' }, 'OA仪表盘删除链路测试下发');
+    W.remove('materials', 'm-oa-removed');
+    W.renderAll();
+    return {
+      orphanReceiptExists: Boolean(W.get('receipts', 'r-oa-orphan')),
+      orphanDispatchExists: Boolean(W.get('dispatches', 'd-oa-orphan')),
+      removedMaterialExists: Boolean(W.get('materials', 'm-oa-removed')),
+      removedPurchaseExists: Boolean(W.get('purchases', 'p-oa-removed')),
+    };
+  }, months);
+  assert.deepEqual(deletionCheck, {
+    orphanReceiptExists: false,
+    orphanDispatchExists: true,
+    removedMaterialExists: false,
+    removedPurchaseExists: true,
+  });
+  await page.waitForSelector('#pane-oadashboard #oa-stage-month');
+  assert.equal(await kpi('opening'), 4);
+  assert.equal(await kpi('purchase'), 16);
+  assert.equal(await kpi('consumption'), 5);
+
   const oaDeptNames = await page.locator('#pane-oadashboard [data-sf-dept-click]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-sf-dept-click')));
   assert.deepEqual(oaDeptNames, ['QC']);
   assert.equal(Number(await page.locator('#pane-oadashboard [data-sf-dept-click="QC"]').getAttribute('data-sf-purchase')), 16);
@@ -136,7 +177,7 @@ try {
   assert.ok(!exported.materials.some(row => row.includes('行政专用物料')));
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS OA耗材仪表盘：独立页签、OA数据隔离、层级归并、消耗降序、预警与导出正常');
+  console.log('PASS OA耗材仪表盘：独立页签、OA数据隔离、删除链路不计数、层级归并、消耗降序、预警与导出正常');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
