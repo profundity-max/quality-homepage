@@ -36,7 +36,7 @@ describe("application catalog", () => {
   it("exposes the material trace application through the portal launch route", () => {
     expect(getApplication("wuzhi-trace")).toMatchObject({
       name: "物资申领与消耗追溯",
-      version: "V1.2.64",
+      version: "V1.2.65",
       status: "available",
       summary:
         "覆盖 OA/行政申领、审批、签收、分发领用与台账导出。提供总仪表盘、OA耗材仪表盘和库存预警。",

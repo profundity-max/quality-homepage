@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.64 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
+/* 物资申领与消耗追溯 V1.2.65 — core.js：数据模型 / 派生计算 / 同步层 / Excel 读写 */
 'use strict';
 window.WZ = (function () {
   /* ---------------- 基础工具 ---------------- */
@@ -215,7 +215,7 @@ window.WZ = (function () {
   }
 
   /* ---------------- 同步层 ---------------- */
-  const SYNC = { mode: 'local', ver: 0, seq: 0, server: '', online: [], conflict: 0, es: null, pollT: null, pushT: null, autoT: null, connected: false, booting: true, admin: false, systemAdmin: false, memberId: '', scope: 'all', lastSyncAt: 0, lastError: null, pushing: false, adminKeySource: '', authMode: 'standalone', systemAdminNames: [] };
+  const SYNC = { mode: 'local', ver: 0, seq: 0, server: '', online: [], conflict: 0, es: null, pollT: null, pushT: null, autoT: null, connected: false, booting: true, admin: false, systemAdmin: false, memberId: '', scope: 'all', lastSyncAt: 0, lastError: null, lastRejected: [], pushing: false, adminKeySource: '', authMode: 'standalone', systemAdminNames: [] };
 
   /* 云端共享配置（与送测工作台同模式）：管理员口令存本机，随每个请求带给服务端校验 */
   const cloudCfg = { adminKey: '', auto: 1 };
@@ -314,9 +314,9 @@ window.WZ = (function () {
     return task;
   }
   async function flushOnce() {
-    if (SYNC.mode !== 'server') return;
+    if (SYNC.mode !== 'server') return { ok: true, applied: [], rejected: [], offline: true };
     const keys = Object.keys(ops);
-    if (!keys.length) return;
+    if (!keys.length) return { ok: true, applied: [], rejected: [], touched: 0 };
     const batch = keys.map(k => ops[k]);
     const sentSeq = {};
     batch.forEach(o => { sentSeq[o.coll + '/' + o.id] = o.seq; });
@@ -339,25 +339,33 @@ window.WZ = (function () {
       retryDelay = Math.min(15000, (retryDelay || 800) * 2);
       clearTimeout(SYNC.pushT);
       SYNC.pushT = setTimeout(() => { flushOps().catch(() => { }); }, retryDelay);
-      if (!offlineWarned) { offlineWarned = true; toast('暂未连上服务器，' + keys.length + ' 条改动已保存在本机，恢复后自动补传'); }
-      return;
+      if (!offlineWarned) { offlineWarned = true; toast('暂未连上服务器，' + keys.length + ' 条改动已保存在本机，恢复后自动补传', 6000); }
+      return { ok: false, error: (e && e.message) || '网络异常', applied: [], rejected: [] };
     }
     SYNC.pushing = false;
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       if (r.status === 401 || r.status === 403) {
-        toast('服务器拒绝了本次提交（' + ((j && j.error) || ('HTTP ' + r.status)) + '），已刷新为云端最新数据');
+        const message = (j && j.error) || ('HTTP ' + r.status);
+        SYNC.lastRejected = [{ coll: '', id: '', reason: message }];
+        toast('服务器拒绝了本次提交（' + message + '），已刷新为云端最新数据', 9000);
         await pullStore(true).catch(() => { });
-        return;
+        return { ok: false, error: message, applied: [], rejected: SYNC.lastRejected };
       }
       retryDelay = Math.min(15000, (retryDelay || 800) * 2);
       clearTimeout(SYNC.pushT);
       SYNC.pushT = setTimeout(() => { flushOps().catch(() => { }); }, retryDelay);
       SYNC.lastError = { ok: false, reason: 'http', detail: 'HTTP ' + r.status, url: SYNC.server };
       updatePill();
-      return;
+      return { ok: false, error: 'HTTP ' + r.status, applied: [], rejected: [] };
     }
     const j = await r.json();
+    const rejectedList = (j.rejected || []).map(x => ({
+      coll: String((x && x.coll) || ''),
+      id: String((x && x.id) || ''),
+      reason: String((x && x.reason) || '无权限'),
+    }));
+    SYNC.lastRejected = rejectedList;
     offlineWarned = false; retryDelay = 0;
     SYNC.connected = true;
     if (typeof j.ver === 'number') SYNC.ver = j.ver;
@@ -396,21 +404,28 @@ window.WZ = (function () {
       if (ops[key] && ops[key].seq === sentSeq[key]) delete ops[key];
     });
     saveOps();
-    if ((j.rejected || []).length) {
-      const why = (j.rejected[0] && j.rejected[0].reason) || '无权限';
-      let msg = '有 ' + j.rejected.length + ' 条被服务器拒绝：' + why + '，已刷新为云端数据';
+    if (rejectedList.length) {
+      /* 先把被驳回的记录从本地移除，并同步待传标记，避免随后刷新云端时被合并后整库推回服务器 */
+      for (const item of rejectedList) {
+        if (item.coll && item.id && state.data[item.coll]) delete state.data[item.coll][item.id];
+      }
+      saveLocal(opCount() > 0);
+      const distinctReasons = [...new Set(rejectedList.map(item => item.reason).filter(Boolean))];
+      const why = distinctReasons.slice(0, 3).join('；') + (distinctReasons.length > 3 ? `；等 ${distinctReasons.length} 类原因` : '');
+      let msg = '有 ' + rejectedList.length + ' 条被服务器拒绝：' + why + '，已刷新为云端数据';
       if (why.indexOf('管理员口令') >= 0) {
         msg += '。若你是管理员：请核对上方管理员口令（注意大小写与前后空格）后重新点「保存并连接」再录入';
         const hint0 = adminKeyHint();
         if (hint0) msg += '（' + hint0 + '）';
       }
-      toast(msg);
+      toast(msg, 9000);
       await pullStore(true).catch(() => { });
     }
     if (contested) { SYNC.conflict += contested; toast('已自动合并 ' + contested + ' 条他人同时修改的记录（双方改动都保留）'); }
     saveLocal(opCount() > 0);
     updatePill(); renderAll();
     if (opCount() > 0) scheduleFlush(400);
+    return { ok: true, applied: j.applied || [], rejected: rejectedList, touched: Number(j.touched) || 0 };
   }
 
   function materialImportMatch(materials, code, name) {

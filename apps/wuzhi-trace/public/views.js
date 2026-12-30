@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.64 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.65 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -883,7 +883,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.64 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.65 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -4448,7 +4448,8 @@
     openModal(modalShell('📥 申领 Excel 导入结果', `
       <p class="muted">导入模板：<b>${W.esc(templateLabel)}</b>；申领台账表头已切换到对应模板视图。</p>
       ${result.sourceSheet ? `<p class="muted">本次读取工作表：<b>${W.esc(result.sourceSheet)}</b></p>` : ''}
-      <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b></p>
+      <p>共读取 <b>${result.total}</b> 行：已导入 <b class="tag green">${result.ok}</b>（其中待补充 <b class="tag ${result.needsCompletion ? 'yellow' : 'gray'}">${result.needsCompletion}</b>）· 失败 <b class="tag ${result.fail ? 'red' : 'gray'}">${result.fail}</b> · 空白 <b class="tag gray">${result.blank}</b>${result.rejected ? ` · 服务器驳回 <b class="tag red">${result.rejected}</b>` : ''}</p>
+      ${result.rejected ? `<p class="note warn">有 <b>${result.rejected}</b> 条被服务器驳回、未写入台账，每条的明确原因见下方明细。</p>` : ''}
       <p class="muted">Excel 中的非空行都会写入台账，不再按重复字段跳过。数量为空或无法识别时，整行仍会导入并标记为“待补充”。</p>
       <div class="twrap" style="max-height:300px;margin-top:8px">${details.length
         ? details.map(message => `<div class="logline">${W.esc(message)}</div>`).join('')
@@ -4461,7 +4462,7 @@
     const route = W.resolveApprovalRoute();
     const adminTemplate = templateType === 'admin';
     const templateLabel = adminTemplate ? '行政模板' : 'OA模板';
-    const result = { templateType: templateType || 'oa', templateLabel, sourceSheet: sourceSheet || '', total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, warnings: [], errors: [] };
+    const result = { templateType: templateType || 'oa', templateLabel, sourceSheet: sourceSheet || '', total: rows.length, ok: 0, needsCompletion: 0, duplicate: 0, fail: 0, blank: 0, rejected: 0, serverConfirmed: false, records: [], warnings: [], errors: [] };
     const parseQty = raw => {
       const value = String(raw == null ? '' : raw).trim();
       const direct = W.num(value);
@@ -4638,12 +4639,13 @@
         };
         const importKey = W.purchaseImportKey(candidate, material);
         const needsCompletion = !parsedQty.valid || !dateValid || !route.ok || materialNeedsCompletion;
-        W.upsert('purchases', {
+        const saved = W.upsert('purchases', {
           ...candidate,
           ...W.approvalRouteSnapshot(route, W.currentMember()),
           approvalStatus: needsCompletion ? W.APPROVAL_INCOMPLETE : route.initialStatus,
           importKey
         }, `[${templateLabel}] 申领导入：${materialName || code} ×${W.fmtQty(qty)}；${needsCompletion ? '待补充' : '自动路由 ' + route.initialStatus}`);
+        result.records.push({ id: saved.id, lineNo, label: `${materialName || code} ×${W.fmtQty(qty)}`, needsCompletion });
         result.ok += 1;
         if (needsCompletion) result.needsCompletion += 1;
       } catch (error) {
@@ -4653,6 +4655,29 @@
     });
     W.logOp('导入', 'purchases', '', `[${templateLabel}] Excel 申领导入（${result.sourceSheet || '未知工作表'}）：读取 ${result.total} 行，已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}，空白 ${result.blank}`);
     W.saveState();
+    if (W.SYNC.mode === 'server' && result.records.length) {
+      let pushed;
+      try {
+        pushed = await W.flushOps();
+      } catch (error) {
+        pushed = { ok: false, error: (error && error.message) || '网络异常', rejected: [] };
+      }
+      if (pushed && pushed.ok === false) {
+        result.warnings.push(`服务器暂未确认本次导入结果（${pushed.error || '网络异常'}）；数据已保存在本机，恢复连接后会自动补传。`);
+      } else {
+        result.serverConfirmed = true;
+        const byId = new Map(result.records.map(record => [record.id, record]));
+        const rejectedRows = ((pushed && pushed.rejected) || []).filter(item => item.coll === 'purchases' && byId.has(item.id));
+        for (const item of rejectedRows) {
+          const record = byId.get(item.id);
+          result.ok = Math.max(0, result.ok - 1);
+          if (record.needsCompletion) result.needsCompletion = Math.max(0, result.needsCompletion - 1);
+          result.fail += 1;
+          result.rejected += 1;
+          result.errors.push(`行${record.lineNo}：服务器驳回「${record.label}」：${item.reason || '无权限'}`);
+        }
+      }
+    }
     return result;
   }
 
@@ -4837,7 +4862,7 @@
     if (mapping.code == null && mapping.materialName == null) { showTemplateMismatch(templateType, detectWorkbookTemplateType(sheets)); return; }
     const result = await importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName, templateType);
     purchaseImportResult(result);
-    W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
+    W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}${result.rejected ? `，服务器驳回 ${result.rejected}` : ''}`);
   }
 
   function approvalTag(status) {
@@ -6671,7 +6696,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.64服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.65服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */
@@ -7207,7 +7232,7 @@
     };
     return aliases[value] || '';
   }
-  function importMembers() {
+  async function importMembers() {
     const { rows, mapping } = impSession;
     if (!W.canManageMembers()) { W.toast('成员名单导入仅系统管理员可执行'); return; }
     if (mapping.name == null) { W.toast('姓名列必须映射'); return; }
@@ -7348,11 +7373,26 @@
         approverId: (mode === W.APPROVAL_MODE_TWO_STEP || mode === W.APPROVAL_MODE_DIRECT_APPROVE) && approver ? approver.id : ''
       }, `导入审批路由：${member.name} → ${W.APPROVAL_MODE_LABELS[mode]}${reviewer ? '；审核 ' + reviewer.name : ''}${approver ? '；核准 ' + approver.name : ''}`);
     }
+    let serverRejected = 0;
+    if (W.SYNC.mode === 'server') {
+      let pushed;
+      try { pushed = await W.flushOps(); } catch (error) { pushed = { ok: false, error: (error && error.message) || '网络异常', rejected: [] }; }
+      if (pushed && pushed.ok === false) {
+        warnings.push(`服务器暂未确认成员导入结果（${pushed.error || '网络异常'}）；数据已保存在本机，恢复连接后会自动补传。`);
+      } else {
+        for (const item of ((pushed && pushed.rejected) || []).filter(entry => entry.coll === 'members')) {
+          serverRejected += 1;
+          const member = W.get('members', item.id);
+          errors.push(`成员${member ? '「' + member.name + '」' : ' ' + item.id}：服务器驳回：${item.reason || '无权限'}`);
+        }
+      }
+    }
     openModal(modalShell('📥 成员名单导入结果', `
-      <p>成员写入 <b class="tag green">${ok}</b> · 成员失败 <b class="tag ${fail ? 'red' : 'gray'}">${fail}</b> · 路由失败 <b class="tag ${routeFail ? 'red' : 'gray'}">${routeFail}</b> · 更新提示 <b class="tag ${warnings.length ? 'yellow' : 'gray'}">${warnings.length}</b></p>
+      <p>成员写入 <b class="tag green">${ok}</b> · 成员失败 <b class="tag ${fail ? 'red' : 'gray'}">${fail}</b> · 路由失败 <b class="tag ${routeFail ? 'red' : 'gray'}">${routeFail}</b>${serverRejected ? ` · 服务器驳回 <b class="tag red">${serverRejected}</b>` : ''} · 更新提示 <b class="tag ${warnings.length ? 'yellow' : 'gray'}">${warnings.length}</b></p>
+      ${serverRejected ? `<p class="note warn">有 <b>${serverRejected}</b> 名成员被服务器驳回、未写入名单，原因见下方明细。</p>` : ''}
       <div class="twrap" style="max-height:260px;margin-top:8px">${[...warnings, ...errors].length ? [...warnings, ...errors].map(message => `<div class="logline">${W.esc(message)}</div>`).join('') : '<p class="empty">全部导入成功</p>'}</div>
     `, `<button class="btn pri" onclick="closeModal()">完成</button>`));
-    W.toast(`成员导入完成：成员写入 ${ok}，失败 ${fail}，审批路由失败 ${routeFail}`);
+    W.toast(`成员导入完成：成员写入 ${ok}，失败 ${fail}，审批路由失败 ${routeFail}${serverRejected ? `，服务器驳回 ${serverRejected}` : ''}`);
   }
   async function importMaterialRows() {
     const { rows, mapping } = impSession;
@@ -7397,13 +7437,13 @@
   }
   async function importGo() {
     const { target, rows, mapping } = impSession;
-    if (target === 'members') { importMembers(); return; }
+    if (target === 'members') { await importMembers(); return; }
     if (target === 'materials') { await importMaterialRows(); return; }
     if (target === 'purchases') {
       if (mapping.code == null && mapping.materialName == null) { W.toast('模板缺少“存货编码”或“物料名称”列'); return; }
-      const result = importPurchaseRows(rows, mapping, impSession.firstDataRow, impSession.sheetName);
+      const result = await importPurchaseRows(rows, mapping, impSession.firstDataRow, impSession.sheetName);
       purchaseImportResult(result);
-      W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
+      W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}${result.rejected ? `，服务器驳回 ${result.rejected}` : ''}`);
       return;
     }
     if (['arrivals', 'dispatches'].includes(target) && !W.SYNC.admin) { W.toast('历史到货/分发链路导入仅管理员可执行'); return; }
@@ -7454,11 +7494,25 @@
       } catch (e) { fail++; errs.push(`行${lineNo}：${e.message}`); }
     });
     W.saveState();
+    let serverRejected = 0;
+    if (W.SYNC.mode === 'server') {
+      let pushed;
+      try { pushed = await W.flushOps(); } catch (error) { pushed = { ok: false, error: (error && error.message) || '网络异常', rejected: [] }; }
+      if (pushed && pushed.ok === false) {
+        errs.push(`服务器暂未确认导入结果（${pushed.error || '网络异常'}）；数据已保存在本机，恢复连接后会自动补传。`);
+      } else {
+        for (const item of ((pushed && pushed.rejected) || [])) {
+          serverRejected += 1;
+          errs.push(`${item.coll || '记录'} ${item.id}：服务器驳回：${item.reason || '无权限'}`);
+        }
+      }
+    }
     openModal(modalShell('📥 导入结果', `
-      <p>成功 <b class="tag green">${ok}</b> · 失败 <b class="tag ${fail ? 'red' : 'gray'}">${fail}</b> · 提示 <b class="tag ${warn ? 'yellow' : 'gray'}">${warn}</b></p>
+      <p>成功 <b class="tag green">${ok}</b> · 失败 <b class="tag ${fail ? 'red' : 'gray'}">${fail}</b> · 提示 <b class="tag ${warn ? 'yellow' : 'gray'}">${warn}</b>${serverRejected ? ` · 服务器驳回 <b class="tag red">${serverRejected}</b>` : ''}</p>
+      ${serverRejected ? `<p class="note warn">有 <b>${serverRejected}</b> 条被服务器驳回、未写入台账，原因见下方明细。</p>` : ''}
       <div class="twrap" style="max-height:240px;margin-top:8px">${errs.length ? errs.map(e => `<div class="logline">${W.esc(e)}</div>`).join('') : '<p class="empty">全部导入成功</p>'}</div>
     `, `<button class="btn pri" onclick="closeModal()">完成</button>`));
-    W.toast(`导入完成：成功 ${ok}，失败 ${fail}`);
+    W.toast(`导入完成：成功 ${ok}，失败 ${fail}${serverRejected ? `，服务器驳回 ${serverRejected}` : ''}`);
   }
 
   /* ---------------- 导出全部 / CSV ---------------- */
