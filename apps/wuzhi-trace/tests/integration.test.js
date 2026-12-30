@@ -480,3 +480,72 @@ test('成员名单中的普通成员可以导入物料档案，但不能手改�
   });
   assert.equal(denied.response.status, 403);
 });
+
+test('区域领用人申领导入：经物料导入接口自动建档后申领可落库，直接写物料档案会被拒绝', async (t) => {
+  const { base } = await startApp(t, { QNEXUS_SSO: '1' });
+  const admin = qnexusHeaders('wuxinyu', '武欣雨', 'editor');
+  let result = await write(base, [
+    op('members', 'm-huang', {
+      name: '黄辉', username: 'huanghui', role: '审核员', enabled: true,
+    }),
+    op('members', 'm-lou', {
+      name: '娄总', username: 'louzong', role: '核准员', enabled: true,
+    }),
+    op('members', 'm-yin', {
+      name: '尹文彬', username: '8532', role: '区域领用人', region: '实验室二期', dept: '品质部',
+      enabled: true, approvalMode: 'two_step', reviewerId: 'm-huang', approverId: 'm-lou',
+    }),
+  ], admin);
+  assert.equal(result.body.rejected.length, 0, JSON.stringify(result.body.rejected));
+
+  const member = qnexusHeaders('8532', '尹文彬', 'reader');
+  // 直接走普通 ops 新建物料：非管理员被拒（此前申领导入自动建档失败的根因）。
+  result = await write(base, [
+    op('materials', 'm-garbage', {
+      code: 'Y-LAB-001', name: '垃圾袋150*90cm（10个）', unit: '包', safe: 0,
+    }, { by: '尹文彬' }),
+  ], member);
+  assert.match(result.body.rejected[0].reason, /物料档案仅管理员可维护/);
+
+  // 同批物料不存在时，引用它的申领也会被拒。
+  result = await write(base, [
+    op('purchases', 'p-fail', {
+      mid: 'm-garbage', qty: 6, date: '2026-12-30', requestSource: '行政请购', approvalStatus: '待审核',
+      submitterMemberId: 'm-yin', approvalMode: 'two_step',
+      reviewerId: 'm-huang', reviewerName: '黄辉', reviewerUsername: 'huanghui',
+      approverId: 'm-lou', approverName: '娄总', approverUsername: 'louzong',
+      routeResolvedAt: '2026-12-30 09:10',
+    }, { by: '尹文彬' }),
+  ], member);
+  assert.match(result.body.rejected[0].reason, /有效物料/);
+
+  // 改走成员可用的物料导入接口建档，再由申领导入引用该物料。
+  result = await json(base, '/api/import/materials', {
+    method: 'POST',
+    headers: member,
+    body: JSON.stringify({
+      materials: [{ code: 'Y-LAB-001', name: '垃圾袋150*90cm（10个）', spec: '10个', unit: '包' }],
+    }),
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.rejected.length, 0);
+  assert.equal(result.body.applied.length, 1);
+  const materialId = result.body.applied[0].id;
+
+  result = await write(base, [
+    op('purchases', 'p-ok', {
+      mid: materialId, qty: 6, date: '2026-12-30', requestSource: '行政请购', approvalStatus: '待审核',
+      submitterMemberId: 'm-yin', approvalMode: 'two_step',
+      reviewerId: 'm-huang', reviewerName: '黄辉', reviewerUsername: 'huanghui',
+      approverId: 'm-lou', approverName: '娄总', approverUsername: 'louzong',
+      routeResolvedAt: '2026-12-30 09:10',
+    }, { by: '尹文彬' }),
+  ], member);
+  assert.equal(result.body.rejected.length, 0, JSON.stringify(result.body.rejected));
+  assert.equal(result.body.applied.length, 1);
+
+  const store = await json(base, '/api/store', { headers: member });
+  assert.ok(store.body.data.materials[materialId]);
+  assert.equal(store.body.data.purchases['p-ok'].approvalStatus, '待审核');
+  assert.equal(store.body.data.purchases['p-ok'].by, '尹文彬');
+});

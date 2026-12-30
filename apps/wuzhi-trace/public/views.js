@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.63 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.64 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -883,7 +883,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.63 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.64 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -4457,7 +4457,7 @@
     W.renderAll();
   }
 
-  function importPurchaseRows(rows, mapping, firstDataRow, sourceSheet, templateType) {
+  async function importPurchaseRows(rows, mapping, firstDataRow, sourceSheet, templateType) {
     const route = W.resolveApprovalRoute();
     const adminTemplate = templateType === 'admin';
     const templateLabel = adminTemplate ? '行政模板' : 'OA模板';
@@ -4470,6 +4470,56 @@
       const parsed = match ? Number(match[0]) : 0;
       return { qty: parsed > 0 ? parsed : 0, valid: parsed > 0 };
     };
+    const cellOf = (row, field) => mapping[field] != null
+      ? String(row[mapping[field]] == null ? '' : row[mapping[field]]).trim()
+      : '';
+    // 申领导入遇到未建档物料时，先统一走「物料档案导入」通道（成员名单中的成员可用），
+    // 避免非管理员以普通写入新建物料被服务端按「物料档案仅管理员可维护」驳回，连带整行申领被拒。
+    const newMaterials = new Map();
+    rows.forEach(row => {
+      if (!Array.isArray(row) || row.every(value => String(value == null ? '' : value).trim() === '')) return;
+      const code = cellOf(row, 'code');
+      let materialName = cellOf(row, 'materialName') || cellOf(row, 'name');
+      if (!code && !materialName) {
+        const exists = W.list('materials').some(item => !String(item.code || '').trim() && String(item.name || '').trim() === '待补充物料');
+        if (!exists && !newMaterials.has('::待补充物料')) newMaterials.set('::待补充物料', { code: '', name: '待补充物料' });
+        return;
+      }
+      const materialMatch = W.materialImportMatch(W.list('materials'), code, materialName);
+      if (materialMatch.status !== 'new') return;
+      const key = `${code}::${materialName || code}`;
+      if (newMaterials.has(key)) return;
+      const itemCategory = cellOf(row, 'itemCategory');
+      const itemType = cellOf(row, 'itemType');
+      newMaterials.set(key, {
+        code,
+        name: materialName || code,
+        spec: cellOf(row, 'spec'),
+        unit: cellOf(row, 'unit'),
+        category: itemCategory || itemType || cellOf(row, 'category'),
+        note: cellOf(row, 'description')
+      });
+    });
+    const createdMaterialKeys = new Set();
+    const materialFailures = new Map();
+    if (newMaterials.size) {
+      let materialImport = { applied: [], rejected: [] };
+      try {
+        materialImport = await W.importMaterials([...newMaterials.values()]);
+      } catch (error) {
+        materialFailures.set('*', error.message || '物料导入失败');
+      }
+      const rejectedReason = (materialImport && materialImport.rejected && materialImport.rejected[0] && materialImport.rejected[0].reason) || '';
+      const materialsNow = W.list('materials');
+      for (const [key, item] of newMaterials) {
+        const found = materialsNow.find(material => key === '::待补充物料'
+          ? !String(material.code || '').trim() && String(material.name || '').trim() === '待补充物料'
+          : String(material.code || '').trim() === String(item.code || '').trim()
+            && String(material.name || '').trim() === String(item.name || '').trim());
+        if (found) createdMaterialKeys.add(key);
+        else materialFailures.set(key, rejectedReason || materialFailures.get('*') || '物料档案未创建成功');
+      }
+    }
     rows.forEach((row, index) => {
       const lineNo = Number(firstDataRow || 2) + index;
       const gv = field => mapping[field] != null
@@ -4524,7 +4574,9 @@
         const description = gv('description');
         const materials = W.list('materials');
         let material = null;
+        let materialKey = '';
         if (materialNeedsCompletion) {
+          materialKey = '::待补充物料';
           material = materials.find(item => !String(item.code || '').trim() && String(item.name || '').trim() === '待补充物料') || null;
         } else {
           const materialMatch = W.materialImportMatch(materials, code, materialName);
@@ -4534,11 +4586,15 @@
             return;
           }
           material = materialMatch.material;
+          materialKey = `${code}::${materialName || code}`;
         }
         if (!material) {
-          material = W.upsert('materials', {
-            code, name: materialName || code, spec, unit, category, note: description
-          }, `申领导入自动创建物料：${materialName || code}`);
+          const reason = materialFailures.get(materialKey) || materialFailures.get('*') || '物料档案未创建成功';
+          result.fail += 1;
+          result.errors.push(`行${lineNo}：物料「${materialName || code}」自动建档失败（${reason}），未导入`);
+          return;
+        }
+        if (createdMaterialKeys.has(materialKey)) {
           result.warnings.push(`行${lineNo}：物料「${materialName || code}」未按存货编码与名称匹配到已有档案，已自动创建`);
         }
         const candidate = {
@@ -4761,6 +4817,7 @@
     $('#purchaseImportRetry').onclick = openPurchaseImportDialog;
   }
   async function purchaseImport(file, templateType = 'oa') {
+    if (!W.isMemberMatched()) { W.toast('当前品集账号未匹配成员名单，请联系管理员'); return; }
     if (!W.canCreatePurchase()) { W.toast('当前身份不能导入申领单，请确认成员名单及审批路由'); return; }
     let sheets;
     try {
@@ -4778,7 +4835,7 @@
     if (!selected.rows.length) { W.toast('没有找到可导入的数据行，请从表头下一行开始填写'); return; }
     const { mapping } = selected;
     if (mapping.code == null && mapping.materialName == null) { showTemplateMismatch(templateType, detectWorkbookTemplateType(sheets)); return; }
-    const result = importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName, templateType);
+    const result = await importPurchaseRows(selected.rows, mapping, selected.firstDataRow, selected.sheetName, templateType);
     purchaseImportResult(result);
     W.toast(`申领导入完成：已导入 ${result.ok}（待补充 ${result.needsCompletion}），失败 ${result.fail}`);
   }
@@ -4843,9 +4900,12 @@
     const purchaseColumns = purchaseColumnMeta(templateType);
     const purchaseTableWidth = purchaseColumns.reduce((sum, column) => sum + column.width, 0);
     const purchaseColgroup = `<colgroup>${purchaseColumns.map(column => `<col style="width:${column.width}px">`).join('')}</colgroup>`;
-    const scopeNote = sc.mineOnly
-      ? `<p class="muted" style="margin:-2px 0 8px">当前为<b>${W.esc(sc.role)}</b>身份：仅显示本人提交的申领单（${items.length} 条）。</p>`
+    const unmatchedNote = W.SYNC.authMode === 'qnexus' && !W.isMemberMatched()
+      ? '<p class="note warn" style="margin:-2px 0 8px">当前品集账号未匹配成员名单，请联系管理员维护成员名单后再操作。</p>'
       : '';
+    const scopeNote = unmatchedNote || (sc.mineOnly
+      ? `<p class="muted" style="margin:-2px 0 8px">当前为<b>${W.esc(sc.role)}</b>身份：仅显示本人提交的申领单（${items.length} 条）。</p>`
+      : '');
     const matOpts = W.list('materials').map(mt => `<option value="${W.esc(mt.name)}" ${q === mt.name ? 'selected' : ''}>${W.esc(mt.name)}</option>`).join('');
     const unitOpts = requestUnits.map(name => `<option value="${W.esc(name)}" ${unit === name ? 'selected' : ''}>${W.esc(name)}</option>`).join('')
       + (hasBlankRequestUnit ? `<option value="__blank__" ${unit === '__blank__' ? 'selected' : ''}>未填写申请课级单位</option>` : '');
@@ -6611,7 +6671,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.63服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.64服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

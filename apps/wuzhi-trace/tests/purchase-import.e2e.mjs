@@ -85,6 +85,14 @@ try {
   });
   const upload = { name: 'purchase-import.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(base64, 'base64') };
 
+  await page.evaluate(() => {
+    window.__MATERIAL_IMPORT_CALLS__ = [];
+    const original = window.WZ.importMaterials;
+    window.WZ.importMaterials = async materials => {
+      window.__MATERIAL_IMPORT_CALLS__.push((materials || []).map(item => `${item.code || ''}::${item.name || ''}`));
+      return original(materials);
+    };
+  });
   await page.locator('#btnPurchaseImport').click();
   await page.locator('#purchaseTemplateType').selectOption('oa');
   assert.equal(await page.locator('[data-download-oa]').count(), 1);
@@ -101,6 +109,10 @@ try {
   assert.match(modalText, /行7：数量列为空或无法识别/);
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').length), 4);
   assert.equal(await page.evaluate(() => window.WZ.list('purchases').filter(purchase => purchase.approvalStatus === window.WZ.APPROVAL_INCOMPLETE).length), 1);
+  const materialImportCalls = await page.evaluate(() => window.__MATERIAL_IMPORT_CALLS__);
+  assert.equal(materialImportCalls.length, 1);
+  assert.deepEqual([...materialImportCalls[0]].sort(), ['CL-IMPORT-A::导入测试A', 'CL-IMPORT-B::导入测试B']);
+  assert.ok(await page.evaluate(() => window.WZ.list('materials').some(item => item.code === 'CL-IMPORT-A' && item.name === '导入测试A')));
   await page.getByRole('button', { name: '完成', exact: true }).click();
 
   await page.locator('#btnPurchaseImport').click();
