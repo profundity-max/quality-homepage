@@ -1,4 +1,4 @@
-/* 物资申领与消耗追溯 V1.2.65 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
+/* 物资申领与消耗追溯 V1.2.66 — views.js：视图 / 表单 / 签名板 / 导入导出 UI */
 'use strict';
 (function () {
   const W = window.WZ;
@@ -883,7 +883,7 @@
       ])))
     ];
     const summaryRows = [
-      ['物资申领与消耗追溯 V1.2.65 · 申领消耗统计看板'],
+      ['物资申领与消耗追溯 V1.2.66 · 申领消耗统计看板'],
       ['开始月份', start], ['结束月份', end],
       ['部门', FILTER.dashDepts.length ? FILTER.dashDepts.join('、') : '全部'],
       ['区域 / 课级单位', FILTER.dashDims.length ? FILTER.dashDims.join('、') : '全部'],
@@ -5215,6 +5215,9 @@
           ? `仅审核：${route.reviewer.name}（审核通过后完成）`
           : `审核：${route.reviewer.name} → 核准：${route.approver.name}`
       : route.message;
+    const parentDepts = W.dispatchParentDepartments();
+    const currentDept = String(p.dept || '').trim();
+    const deptOptionList = currentDept && !parentDepts.includes(currentDept) ? [...parentDepts, currentDept] : parentDepts;
     const opts = W.list('materials').map(mt => `<option value="${mt.id}" ${p.mid === mt.id ? 'selected' : ''}>${W.esc(mt.name)}${mt.spec ? '（' + W.esc(mt.spec) + '）' : ''}</option>`).join('');
     if (!W.list('materials').length) { W.toast('请先在「物料档案」新增物料'); return; }
     openModal(modalShell(id ? '✏️ 编辑申领' : '🛒 申领登记', `
@@ -5226,7 +5229,7 @@
       <div class="frow">
         <label style="flex:1">用途说明<input id="fPurpose" style="width:100%" value="${W.esc(p.purpose)}"></label>
         <label style="flex:1">使用去向<input id="fDest" style="width:100%" value="${W.esc(p.dest)}"></label>
-        <label style="flex:1">申请部门<select id="fDept" style="width:100%"><option value="">— 未选择 —</option>${W.DEPTS.map(d0 => `<option ${p.dept === d0 ? 'selected' : ''}>${W.esc(d0)}</option>`).join('')}</select></label>
+        <label style="flex:1">申请部门<select id="fDept" style="width:100%"><option value="">— 未选择 —</option>${deptOptionList.map(d0 => `<option value="${W.esc(d0)}" ${currentDept === d0 ? 'selected' : ''}>${W.esc(d0)}${parentDepts.includes(d0) ? '' : '（原值）'}</option>`).join('')}</select></label>
         <label style="flex:1">请购来源<select id="fSource">${['OA请购','行政请购','其他'].map(source => `<option ${W.purchaseRequestSource(p) === source ? 'selected' : ''}>${source}</option>`).join('')}</select></label>
       </div>
       <div class="note ${route.ok ? 'info' : 'err'}"><b>${route.ok ? '自动审批路由' : '无法提交'}</b><br>${W.esc(routeText)}${route.ok ? `<br><span class="muted">提交后按当前成员名单固化到申领单，后续调整名单不影响在途单据。</span>` : `<br><span class="muted">请管理员 ${W.esc(W.systemAdminLabel())} 在成员名单中补充本人的审核人 / 核准人配置。</span>`}</div>
@@ -6696,7 +6699,7 @@
       if (x.reason === 'refused') return localHit
         ? '✗ 连不上 ' + where + '：连接被拒绝。本机直连也被拒 → 服务未启动。请在服务器电脑以管理员运行「一键启动_自动放行防火墙.bat」，然后本机浏览器访问 http://localhost:8082/api/health 自检（应返回 {"ok":true}）'
         : '✗ 连不上 ' + where + '：连接被拒绝。服务未启动或端口不对：① 确认服务器已启动且端口为 8082 ② 若服务器本机 localhost 能打开而这里被拒，多为地址写错（看「访问地址.txt」取当前 IP）' + fixed;
-      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.65服务（核对地址与端口是否指向别的程序）' + fixed;
+      if (x.reason === 'badreply') return '✗ ' + where + ' 有响应但不是物资申领与消耗追溯 V1.2.66服务（核对地址与端口是否指向别的程序）' + fixed;
       return '✗ 连不上 ' + where + '（' + (x.detail || x.reason || 'HTTP 异常') + '）' + fixed;
     }
     /* 读取输入框地址：升级旧端口并把结果写回输入框（用户可见纠正） */

@@ -47,6 +47,14 @@ try {
   });
   await page.getByRole('button', { name: '申领台账' }).click();
   assert.equal(await page.locator('[data-batch-id]:not([disabled])').count(), 3);
+  // 管理员编辑申领：申请部门下拉只列上级部门，历史部门原值自动保留。
+  await page.locator('#pane-purchases [data-edit="p1"]').click();
+  await page.waitForSelector('#fDept');
+  const deptOptions = await page.locator('#fDept option').evaluateAll(nodes => nodes.map(node => ({ value: node.value, text: node.textContent.trim(), selected: node.selected })));
+  assert.deepEqual(deptOptions.map(option => option.value), ['', 'QC', 'Rel Lab', 'Metrology Lab', 'QPM', 'AIM', 'SQE', 'PQE', 'IQC', '品质办公室', '品质部']);
+  assert.equal(deptOptions.find(option => option.value === '品质部').text, '品质部（原值）');
+  assert.equal(deptOptions.find(option => option.value === '品质部').selected, true);
+  await page.getByRole('button', { name: '取消', exact: true }).click();
   if (process.env.BATCH_SHOT_DIR) {
     await mkdir(process.env.BATCH_SHOT_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.BATCH_SHOT_DIR, 'purchases.png'), fullPage: true });
